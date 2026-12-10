@@ -1,18 +1,15 @@
+
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../services/app_data.dart';
 
-enum _AdminPage {
-  dashboard('Dashboard', Icons.dashboard_outlined),
-  reports('Reports', Icons.flag_outlined),
-  concerns('Concerns', Icons.message_outlined),
-  approvals('Approval Requests', Icons.fact_check_outlined);
-
-  const _AdminPage(this.label, this.icon);
-
-  final String label;
-  final IconData icon;
+enum AdminSection {
+  dashboard,
+  reports,
+  concerns,
+  approvalRequests,
+  topFavoriteFoods,
+  favoriteCategoryPerStall,
 }
 
 class AdminDashboardScreen extends StatefulWidget {
@@ -26,199 +23,671 @@ class AdminDashboardScreen extends StatefulWidget {
   final VoidCallback onSignOut;
 
   @override
-  State<AdminDashboardScreen> createState() => _AdminDashboardScreenState();
+  State<AdminDashboardScreen> createState() =>
+      _AdminDashboardScreenState();
 }
 
-class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
-  _AdminPage _page = _AdminPage.dashboard;
-  late Future<Object> _content;
-  List<PendingStallAccount> _requests = [];
-  bool _saving = false;
+class _AdminDashboardScreenState
+    extends State<AdminDashboardScreen> {
+  AdminSection _section = AdminSection.dashboard;
+
+  List<PendingStallAccount> _accounts = [];
+
+  List<Map<String, dynamic>> _reports = [];
+  List<Map<String, dynamic>> _concerns = [];
+
+  Map<String, dynamic> _favoriteDashboard = {};
+
+  bool _loading = false;
+  bool _processing = false;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
-    _content = _load();
+    _loadCurrentSection();
   }
 
-  Future<Object> _load() async {
-    final appData = widget.appData;
-    switch (_page) {
-      case _AdminPage.dashboard:
-        final requests = await appData.loadPendingStallAccounts();
-        if (mounted) setState(() => _requests = requests);
-        return appData.loadFavoriteDashboard();
-      case _AdminPage.approvals:
-        final requests = await appData.loadPendingStallAccounts();
-        if (mounted) setState(() => _requests = requests);
-        return requests;
-      case _AdminPage.reports:
-        return appData.loadFeedback('Report');
-      case _AdminPage.concerns:
-        return appData.loadFeedback('Concern');
-    }
-  }
+  // ============================================================
+  // DATA LOADING
+  // ============================================================
 
-  void _showPage(_AdminPage page) {
+  Future<void> _loadCurrentSection() async {
     setState(() {
-      _page = page;
-      _content = _load();
+      _loading = true;
+      _error = null;
     });
-  }
 
-  Future<void> _save(Future<void> Function() action, String success) async {
-    if (_saving) return;
-    setState(() => _saving = true);
-    var message = success;
     try {
-      await action();
+      switch (_section) {
+        case AdminSection.dashboard:
+          break;
+
+        case AdminSection.approvalRequests:
+          _accounts =
+              await widget.appData.loadPendingStallAccounts();
+          break;
+
+        case AdminSection.reports:
+          _reports =
+              await widget.appData.loadFeedback('Report');
+          break;
+
+        case AdminSection.concerns:
+          _concerns =
+              await widget.appData.loadFeedback('Concern');
+          break;
+
+        case AdminSection.topFavoriteFoods:
+        case AdminSection.favoriteCategoryPerStall:
+          _favoriteDashboard =
+              await widget.appData.loadFavoriteDashboard();
+          break;
+      }
     } catch (error) {
-      message = 'Unable to save. $error';
+      _error = error.toString();
     } finally {
       if (mounted) {
         setState(() {
-          _saving = false;
-          _content = _load();
+          _loading = false;
         });
-        ScaffoldMessenger.of(context)
-          ..removeCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(message)));
       }
     }
   }
 
-  Future<void> _approve(PendingStallAccount account) => _save(
-    () => widget.appData.approveRequestedStorefront(account),
-    '${account.requestedName} was approved.',
-  );
+  // ============================================================
+  // APPROVE STOREFRONT REQUEST
+  // ============================================================
 
-  Future<void> _decline(PendingStallAccount account) async {
-    var reason = '';
-    final submitted = await showDialog<String>(
+  Future<void> _approve(
+    PendingStallAccount account,
+  ) async {
+    setState(() {
+      _processing = true;
+      _error = null;
+    });
+
+    try {
+      await widget.appData.approveRequestedStorefront(account);
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${account.email} has been approved.',
+          ),
+        ),
+      );
+
+      await _loadCurrentSection();
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = 'Unable to approve account: $error';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _processing = false;
+        });
+      }
+    }
+  }
+
+  // ============================================================
+  // DECLINE STOREFRONT REQUEST
+  // ============================================================
+
+  Future<void> _decline(
+    PendingStallAccount account,
+  ) async {
+    final controller = TextEditingController();
+
+    final reason = await showDialog<String>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          scrollable: true,
-          title: const Text('Decline request'),
-          content: TextField(
-            autofocus: true,
-            maxLength: 500,
-            maxLines: 3,
-            decoration: const InputDecoration(
-              labelText: 'Reason shown to applicant',
-            ),
-            onChanged: (value) => setDialogState(() => reason = value.trim()),
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Decline Application'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Decline the storefront request from '
+                '${account.email}?',
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: controller,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Reason for declining',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context),
+              onPressed: () {
+                Navigator.pop(dialogContext);
+              },
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: reason.isEmpty
-                  ? null
-                  : () => Navigator.pop(context, reason),
-              child: const Text('Decline request'),
+              onPressed: () {
+                if (controller.text.trim().isEmpty) {
+                  return;
+                }
+
+                Navigator.pop(
+                  dialogContext,
+                  controller.text.trim(),
+                );
+              },
+              child: const Text('Decline'),
             ),
           ],
+        );
+      },
+    );
+
+    controller.dispose();
+
+    if (reason == null || reason.isEmpty) return;
+
+    setState(() {
+      _processing = true;
+      _error = null;
+    });
+
+    try {
+      await widget.appData.declineStorefrontRequest(
+        account.userId,
+        reason,
+      );
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${account.email} application declined.',
+          ),
         ),
-      ),
-    );
-    if (!mounted || submitted == null) return;
-    await _save(
-      () => widget.appData.declineStorefrontRequest(account.userId, submitted),
-      'Request declined.',
-    );
+      );
+
+      await _loadCurrentSection();
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = 'Unable to decline application: $error';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _processing = false;
+        });
+      }
+    }
   }
+
+  // ============================================================
+  // FEEDBACK STATUS
+  // ============================================================
+
+  Future<void> _updateFeedback(
+    String id,
+    String status,
+  ) async {
+    try {
+      await widget.appData.updateFeedbackStatus(
+        id,
+        status,
+      );
+
+      await _loadCurrentSection();
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Feedback status updated.'),
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = 'Unable to update feedback: $error';
+        });
+      }
+    }
+  }
+
+  // ============================================================
+  // NAVIGATION
+  // ============================================================
+
+  String get _title {
+    switch (_section) {
+      case AdminSection.dashboard:
+        return 'Administrator Dashboard';
+
+      case AdminSection.reports:
+        return 'Reports';
+
+      case AdminSection.concerns:
+        return 'Concerns';
+
+      case AdminSection.approvalRequests:
+        return 'Approval Requests';
+
+      case AdminSection.topFavoriteFoods:
+        return 'Top 3 Favorite Foods';
+
+      case AdminSection.favoriteCategoryPerStall:
+        return 'Favorite Category per Stall';
+    }
+  }
+
+  void _selectSection(AdminSection section) {
+    setState(() {
+      _section = section;
+    });
+
+    Navigator.pop(context);
+
+    _loadCurrentSection();
+  }
+
+  // ============================================================
+  // MAIN BUILD
+  // ============================================================
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          _page == _AdminPage.dashboard
-              ? 'Administrator Dashboard'
-              : _page.label,
-        ),
+        title: Text(_title),
         actions: [
           IconButton(
             tooltip: 'Refresh',
-            onPressed: _saving ? null : () => _showPage(_page),
+            onPressed: _loading || _processing
+                ? null
+                : _loadCurrentSection,
             icon: const Icon(Icons.refresh),
           ),
         ],
       ),
+
       drawer: Drawer(
-        child: ListView(
-          padding: EdgeInsets.zero,
-          children: [
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 20,
-                vertical: 16,
+        child: SafeArea(
+          child: Column(
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(24),
+                color: Theme.of(context)
+                    .colorScheme
+                    .primaryContainer,
+                child: Column(
+                  crossAxisAlignment:
+                      CrossAxisAlignment.start,
+                  children: [
+                    const CircleAvatar(
+                      radius: 28,
+                      child: Icon(
+                        Icons.admin_panel_settings,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Food to Go',
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleLarge,
+                    ),
+                    const Text('Administrator'),
+                  ],
+                ),
               ),
-              tileColor: Theme.of(context).colorScheme.primaryContainer,
-              leading: const CircleAvatar(
-                child: Icon(Icons.admin_panel_settings_outlined),
+
+              _drawerItem(
+                icon: Icons.dashboard_outlined,
+                title: 'Dashboard',
+                section: AdminSection.dashboard,
               ),
-              title: const Text('Food to Go'),
-              subtitle: const Text('Administrator'),
-            ),
-            for (final page in _AdminPage.values)
+
+              _drawerItem(
+                icon: Icons.flag_outlined,
+                title: 'Reports',
+                section: AdminSection.reports,
+              ),
+
+              _drawerItem(
+                icon: Icons.message_outlined,
+                title: 'Concerns',
+                section: AdminSection.concerns,
+              ),
+
+              _drawerItem(
+                icon: Icons.fact_check_outlined,
+                title: 'Approval Requests',
+                section: AdminSection.approvalRequests,
+              ),
+
+              const Divider(),
+
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  16, 8, 16, 4,
+                ),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'ANALYTICS',
+                    style: Theme.of(context)
+                        .textTheme
+                        .labelSmall,
+                  ),
+                ),
+              ),
+
+              _drawerItem(
+                icon: Icons.leaderboard_outlined,
+                title: 'Top 3 Favorite Foods',
+                section: AdminSection.topFavoriteFoods,
+              ),
+
+              _drawerItem(
+                icon: Icons.category_outlined,
+                title: 'Favorite Category per Stall',
+                section: AdminSection.favoriteCategoryPerStall,
+              ),
+
+              const Spacer(),
+
+              const Divider(),
+
               ListTile(
-                selected: page == _page,
-                leading: Icon(page.icon),
-                title: Text(page.label),
-                trailing: page == _AdminPage.approvals && _requests.isNotEmpty
-                    ? Badge(label: Text('${_requests.length}'))
-                    : null,
-                onTap: () {
-                  Navigator.pop(context);
-                  _showPage(page);
-                },
+                leading: const Icon(
+                  Icons.logout,
+                  color: Colors.red,
+                ),
+                title: const Text('Log out'),
+                onTap: widget.onSignOut,
               ),
-            const Divider(),
-            ListTile(
-              leading: const Icon(Icons.logout),
-              title: const Text('Log Out'),
-              onTap: widget.onSignOut,
-            ),
-          ],
+            ],
+          ),
         ),
       ),
-      body: Column(
+
+      body: _buildSelectedPage(),
+    );
+  }
+
+  // ============================================================
+  // DRAWER ITEM
+  // ============================================================
+
+  Widget _drawerItem({
+    required IconData icon,
+    required String title,
+    required AdminSection section,
+  }) {
+    return ListTile(
+      selected: _section == section,
+      leading: Icon(icon),
+      title: Text(title),
+      onTap: () => _selectSection(section),
+    );
+  }
+
+  // ============================================================
+  // PAGE SELECTION
+  // ============================================================
+
+  Widget _buildSelectedPage() {
+    if (_loading) {
+      return const Center(
+        child: CircularProgressIndicator(),
+      );
+    }
+
+    if (_error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.error_outline,
+                size: 45,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                _error!,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: _loadCurrentSection,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Try again'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    switch (_section) {
+      case AdminSection.dashboard:
+        return _buildDashboard();
+
+      case AdminSection.reports:
+        return _buildFeedbackPage(
+          'Submitted Reports',
+          _reports,
+        );
+
+      case AdminSection.concerns:
+        return _buildFeedbackPage(
+          'Submitted Concerns',
+          _concerns,
+        );
+
+      case AdminSection.approvalRequests:
+        return _buildApprovalRequests();
+
+      case AdminSection.topFavoriteFoods:
+        return _buildTopFavoriteFoods();
+
+      case AdminSection.favoriteCategoryPerStall:
+        return _buildFavoriteCategories();
+    }
+  }
+
+  // ============================================================
+  // ADMIN DASHBOARD
+  // ============================================================
+
+  Widget _buildDashboard() {
+    return ListView(
+      padding: const EdgeInsets.all(18),
+      children: [
+        Text(
+          'Welcome, Administrator!',
+          style: Theme.of(context)
+              .textTheme
+              .headlineSmall,
+        ),
+
+        const SizedBox(height: 6),
+
+        const Text(
+          'Manage Food to Go and monitor its activities.',
+        ),
+
+        const SizedBox(height: 22),
+
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.people_outline),
+            title: const Text('Regular Users'),
+            subtitle: const Text(
+              'Account activity is not currently aggregated.',
+            ),
+          ),
+        ),
+
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.store_outlined),
+            title: const Text('Food Stall / Staff'),
+            subtitle: const Text(
+              'Account activity is not currently aggregated.',
+            ),
+          ),
+        ),
+
+        const SizedBox(height: 20),
+
+        FilledButton.icon(
+          onPressed: () {
+            setState(() {
+              _section = AdminSection.approvalRequests;
+            });
+
+            _loadCurrentSection();
+          },
+          icon: const Icon(Icons.fact_check_outlined),
+          label: const Text('Manage Approval Requests'),
+        ),
+      ],
+    );
+  }
+
+  // ============================================================
+  // APPROVAL REQUESTS
+  // ============================================================
+
+  Widget _buildApprovalRequests() {
+    return RefreshIndicator(
+      onRefresh: _loadCurrentSection,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(18),
         children: [
-          if (_saving) const LinearProgressIndicator(),
-          Expanded(
-            child: FutureBuilder<Object>(
-              future: _content,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState != ConnectionState.done) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                final data = snapshot.data;
-                final children = switch (data) {
-                  Map<String, dynamic>() => _dashboard(data),
-                  List<PendingStallAccount>() => _approvalCards(data),
-                  List<Map<String, dynamic>>() => _feedbackCards(data),
-                  _ => [
-                    Text('Unable to load ${_page.label.toLowerCase()}.'),
-                    if (snapshot.error case final PostgrestException error)
-                      if (error.code == 'PGRST202')
-                        const Text(
-                          'The database needs the latest Food to Go upgrade.',
+          Text(
+            'Food Stall Applications',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+
+          const SizedBox(height: 8),
+
+          const Text(
+            'Review the storefront names requested by '
+            'Food Stall applicants.',
+          ),
+
+          const SizedBox(height: 16),
+
+          if (_accounts.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 30),
+              child: Center(
+                child: Text(
+                  'There are no pending applications.',
+                ),
+              ),
+            ),
+
+          ..._accounts.map(
+            (account) => Card(
+              margin: const EdgeInsets.only(bottom: 14),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment:
+                      CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      account.email,
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium,
+                    ),
+
+                    const SizedBox(height: 12),
+
+                    const Text(
+                      'Requested storefront name:',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+
+                    const SizedBox(height: 4),
+
+                    Text(
+                      account.requestedName ??
+                          'No storefront name provided',
+                    ),
+
+                    const SizedBox(height: 8),
+
+                    if (account.createdAt != null)
+                      Text(
+                        'Submitted: ${account.createdAt}',
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall,
+                      ),
+
+                    if (account.needsReview)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 8),
+                        child: Text(
+                          'This application needs review.',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                    TextButton(
-                      onPressed: () => _showPage(_page),
-                      child: const Text('Try again'),
+                      ),
+
+                    const SizedBox(height: 14),
+
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton(
+                            onPressed: _processing
+                                ? null
+                                : () => _approve(account),
+                            child: const Text('Approve'),
+                          ),
+                        ),
+
+                        const SizedBox(width: 10),
+
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: _processing
+                                ? null
+                                : () => _decline(account),
+                            child: const Text('Decline'),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
-                };
-                return ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: children,
-                );
-              },
+                ),
+              ),
             ),
           ),
         ],
@@ -226,181 +695,257 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
-  List<Widget> _dashboard(Map<String, dynamic> data) {
-    final foods = data['foods'] as List;
-    final categories = data['categories'] as List;
-    final bestSellers =
-        [
-          for (final stall in widget.appData.stalls)
-            for (final food in stall.menu)
-              if (food.orderCount > 0) (food: food, stall: stall),
-        ]..sort((a, b) {
-          final byOrders = b.food.orderCount.compareTo(a.food.orderCount);
-          return byOrders != 0 ? byOrders : a.food.name.compareTo(b.food.name);
-        });
-    return [
-      Card(
-        child: ListTile(
-          leading: const Icon(Icons.fact_check_outlined),
-          title: const Text('Review stall applications'),
-          subtitle: Text('${_requests.length} awaiting review'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => _showPage(_AdminPage.approvals),
-        ),
+  // ============================================================
+  // REPORTS AND CONCERNS
+  // ============================================================
+
+  Widget _buildFeedbackPage(
+    String title,
+    List<Map<String, dynamic>> feedback,
+  ) {
+    return RefreshIndicator(
+      onRefresh: _loadCurrentSection,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(18),
+        children: [
+          Text(
+            title,
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+
+          const SizedBox(height: 12),
+
+          if (feedback.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 30),
+              child: Center(
+                child: Text('No submissions found.'),
+              ),
+            ),
+
+          ...feedback.map((item) {
+            final id = item['id'] as String;
+            final subject = item['subject'] as String? ??
+                'No subject';
+
+            final description =
+                item['description'] as String? ?? '';
+
+            final status =
+                item['status'] as String? ?? 'Pending';
+
+            final createdAt =
+                item['created_at'] as String? ?? '';
+
+            final stallData = item['food_stalls'];
+
+            String stallName = 'General';
+
+            if (stallData is Map) {
+              stallName =
+                  stallData['name']?.toString() ?? 'General';
+            }
+
+            return Card(
+              margin: const EdgeInsets.only(bottom: 14),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment:
+                      CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      subject,
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium,
+                    ),
+
+                    const SizedBox(height: 8),
+
+                    Text(description),
+
+                    const SizedBox(height: 12),
+
+                    Text('Storefront: $stallName'),
+
+                    Text('Status: $status'),
+
+                    if (createdAt.isNotEmpty)
+                      Text(
+                        'Submitted: $createdAt',
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall,
+                      ),
+
+                    const SizedBox(height: 12),
+
+                    DropdownButtonFormField<String>(
+                      initialValue: [
+                        'Pending',
+                        'In Progress',
+                        'Resolved',
+                        'Closed',
+                      ].contains(status)
+                          ? status
+                          : 'Pending',
+                      decoration: const InputDecoration(
+                        labelText: 'Update status',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'Pending',
+                          child: Text('Pending'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'In Progress',
+                          child: Text('In Progress'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Resolved',
+                          child: Text('Resolved'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Closed',
+                          child: Text('Closed'),
+                        ),
+                      ],
+                      onChanged: _processing
+                          ? null
+                          : (value) {
+                              if (value != null &&
+                                  value != status) {
+                                _updateFeedback(id, value);
+                              }
+                            },
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+        ],
       ),
-      const SizedBox(height: 16),
-      _heading('Best Sellers'),
-      if (bestSellers.isEmpty) const Text('No best sellers yet.'),
-      for (final item in bestSellers.take(3))
-        Card(
-          child: ListTile(
-            title: Text(item.food.name),
-            subtitle: Text(item.stall.name),
-            trailing: Text('${item.food.orderCount} ordered'),
-          ),
-        ),
-      const SizedBox(height: 20),
-      _heading('Favorites'),
-      if (foods.isEmpty) const Text('No favorite foods yet.'),
-      for (final food in foods)
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.favorite_outline),
-            title: Text(food['food_name'] as String),
-            subtitle: Text(food['stall_name'] as String),
-            trailing: Text('${food['saves']} saves'),
-          ),
-        ),
-      const SizedBox(height: 20),
-      Text(
-        'Favorite category per stall',
-        style: Theme.of(context).textTheme.titleMedium,
-      ),
-      if (categories.isEmpty) const Text('No category results yet.'),
-      for (final category in categories)
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.category_outlined),
-            title: Text(category['stall_name'] as String),
-            subtitle: Text(category['category'] as String),
-            trailing: Text('${category['saves']} saves'),
-          ),
-        ),
-    ];
+    );
   }
 
-  List<Widget> _approvalCards(List<PendingStallAccount> requests) => [
-    _heading('Food Stall Account Approvals'),
-    if (requests.isEmpty) const Text('No requests need your attention.'),
-    for (final account in requests)
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                account.requestedName ?? 'Waiting for a stall name',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              Text(account.email),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 12,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Chip(
-                    label: Text(
-                      account.needsReview ? 'Needs review' : 'Pending',
-                    ),
-                  ),
-                  if (account.createdAt case final date?)
-                    Text(
-                      MaterialLocalizations.of(context).formatMediumDate(date),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              if (account.requestedName == null)
-                const Text(
-                  'The applicant can save their stall name on the Account Pending screen.',
-                ),
-              Wrap(
-                spacing: 10,
-                children: [
-                  if (account.requestedName != null)
-                    FilledButton(
-                      onPressed: _saving ? null : () => _approve(account),
-                      child: const Text('Approve'),
-                    ),
-                  OutlinedButton(
-                    onPressed: _saving ? null : () => _decline(account),
-                    child: const Text('Decline'),
-                  ),
-                ],
-              ),
-            ],
-          ),
+  // ============================================================
+  // TOP 3 FAVORITE FOODS
+  // ============================================================
+
+  Widget _buildTopFavoriteFoods() {
+    final foods = _favoriteDashboard['foods'];
+
+    final foodList = foods is List ? foods : [];
+
+    return ListView(
+      padding: const EdgeInsets.all(18),
+      children: [
+        Text(
+          'Top 3 Favorite Foods',
+          style: Theme.of(context).textTheme.titleLarge,
         ),
-      ),
-  ];
 
-  List<Widget> _feedbackCards(List<Map<String, dynamic>> entries) => [
-    if (entries.isEmpty) Text('No ${_page.label.toLowerCase()} yet.'),
-    for (final entry in entries)
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                entry['subject'] as String,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 4),
-              Text(entry['description'] as String),
-              const SizedBox(height: 8),
-              Text(
-                '${(entry['food_stalls'] as Map?)?['name'] ?? 'General'} · '
-                '${MaterialLocalizations.of(context).formatMediumDate(DateTime.parse(entry['created_at'] as String).toLocal())}',
-              ),
-              Wrap(
-                spacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Chip(label: Text(entry['status'] as String)),
-                  if (entry['status'] == 'New')
-                    TextButton(
-                      onPressed: _saving
-                          ? null
-                          : () => _updateFeedback(entry, 'Reviewed'),
-                      child: const Text('Mark reviewed'),
-                    ),
-                  if (entry['status'] != 'Resolved')
-                    TextButton(
-                      onPressed: _saving
-                          ? null
-                          : () => _updateFeedback(entry, 'Resolved'),
-                      child: const Text('Mark resolved'),
-                    ),
-                ],
-              ),
-            ],
-          ),
+        const SizedBox(height: 8),
+
+        const Text(
+          'The most frequently favorited food items '
+          'across users.',
         ),
-      ),
-  ];
 
-  Future<void> _updateFeedback(Map<String, dynamic> entry, String status) =>
-      _save(
-        () =>
-            widget.appData.updateFeedbackStatus(entry['id'] as String, status),
-        'Marked ${status.toLowerCase()}.',
-      );
+        const SizedBox(height: 16),
 
-  Widget _heading(String text) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: Text(text, style: Theme.of(context).textTheme.titleLarge),
-  );
+        if (foodList.isEmpty)
+          const Text('No favorite food statistics available.'),
+
+        ...foodList.asMap().entries.map((entry) {
+          final index = entry.key;
+          final food = Map<String, dynamic>.from(
+            entry.value as Map,
+          );
+
+          return Card(
+            child: ListTile(
+              leading: CircleAvatar(
+                child: Text('${index + 1}'),
+              ),
+              title: Text(
+                food['food_name']?.toString() ??
+                    'Unknown food',
+              ),
+              subtitle: Text(
+                food['stall_name']?.toString() ??
+                    'Unknown stall',
+              ),
+              trailing: Text(
+                '${food['saves'] ?? 0} saves',
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+
+  // ============================================================
+  // FAVORITE CATEGORY PER STALL
+  // ============================================================
+
+  Widget _buildFavoriteCategories() {
+    final categories = _favoriteDashboard['categories'];
+
+    final categoryList =
+        categories is List ? categories : [];
+
+    return ListView(
+      padding: const EdgeInsets.all(18),
+      children: [
+        Text(
+          'Favorite Category per Stall',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+
+        const SizedBox(height: 8),
+
+        const Text(
+          'The most popular food category for each storefront.',
+        ),
+
+        const SizedBox(height: 16),
+
+        if (categoryList.isEmpty)
+          const Text(
+            'No favorite category statistics available.',
+          ),
+
+        ...categoryList.map((entry) {
+          final category = Map<String, dynamic>.from(
+            entry as Map,
+          );
+
+          return Card(
+            child: ListTile(
+              leading: const Icon(
+                Icons.category_outlined,
+              ),
+              title: Text(
+                category['stall_name']?.toString() ??
+                    'Unknown stall',
+              ),
+              subtitle: Text(
+                category['category']?.toString() ??
+                    'Uncategorized',
+              ),
+              trailing: Text(
+                '${category['saves'] ?? 0} saves',
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
 }
