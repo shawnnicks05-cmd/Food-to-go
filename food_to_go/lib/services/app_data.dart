@@ -237,6 +237,38 @@ class AppData extends ChangeNotifier {
     );
   }
 
+  Future<List<FoodStall>> loadUnassignedStorefronts() async {
+    final rows = await _requireClient()
+        .rpc<List<dynamic>>('list_available_storefronts')
+        .timeout(_loadTimeout);
+    return [
+      for (final row in rows)
+        FoodStall.fromMap(row as Map<String, dynamic>, menu: []),
+    ];
+  }
+
+  Future<void> approveUnnamedStorefront(
+    String userId, {
+    String? newName,
+    String? existingId,
+  }) async {
+    final client = _requireClient();
+    await client
+        .rpc<void>(
+          existingId == null
+              ? 'approve_with_new_storefront'
+              : 'approve_food_stall_account',
+          params: {
+            'p_user_id': userId,
+            if (existingId == null)
+              'p_name': newName
+            else
+              'p_stall_id': existingId,
+          },
+        )
+        .timeout(_loadTimeout);
+  }
+
   Future<void> declineStorefrontRequest(String userId, String reason) async {
     await _requireClient()
         .rpc<void>(

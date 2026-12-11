@@ -8,9 +8,14 @@ import 'orders_screen.dart';
 import 'product_detail_screen.dart';
 
 class NotificationButton extends StatefulWidget {
-  const NotificationButton({super.key, required this.appData});
+  const NotificationButton({
+    super.key,
+    required this.appData,
+    this.inDrawer = false,
+  });
 
   final AppData appData;
+  final bool inDrawer;
 
   @override
   State<NotificationButton> createState() => _NotificationButtonState();
@@ -62,11 +67,11 @@ class _NotificationButtonState extends State<NotificationButton> {
   Future<void> _openNotifications() async {
     if (_open) return;
     _open = true;
-    await Navigator.push<void>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => NotificationsScreen(appData: widget.appData),
-      ),
+    final navigator = Navigator.of(context);
+    final appData = widget.appData;
+    if (widget.inDrawer) navigator.pop();
+    await navigator.push<void>(
+      MaterialPageRoute(builder: (_) => NotificationsScreen(appData: appData)),
     );
     _open = false;
     if (mounted) await _refresh();
@@ -74,14 +79,22 @@ class _NotificationButtonState extends State<NotificationButton> {
 
   @override
   Widget build(BuildContext context) {
+    final icon = Badge(
+      isLabelVisible: _unseen > 0,
+      label: Text('$_unseen'),
+      child: const Icon(Icons.notifications_none),
+    );
+    if (widget.inDrawer) {
+      return ListTile(
+        leading: icon,
+        title: const Text('Notifications'),
+        onTap: _openNotifications,
+      );
+    }
     return IconButton(
       tooltip: 'Notifications',
       onPressed: _openNotifications,
-      icon: Badge(
-        isLabelVisible: _unseen > 0,
-        label: Text('$_unseen'),
-        child: const Icon(Icons.notifications_none),
-      ),
+      icon: icon,
     );
   }
 }

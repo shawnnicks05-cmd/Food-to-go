@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -42,9 +41,9 @@ class HomeScreen extends StatelessWidget {
       await Supabase.instance.client.auth.signOut();
     } catch (error) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Unable to log out: $error')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Unable to log out: $error')));
       }
     }
   }
@@ -52,9 +51,7 @@ class HomeScreen extends StatelessWidget {
   void _openCart(BuildContext context) {
     Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => CartScreen(appData: appData),
-      ),
+      MaterialPageRoute(builder: (_) => CartScreen(appData: appData)),
     );
   }
 
@@ -68,8 +65,7 @@ class HomeScreen extends StatelessWidget {
 
   Widget _buildContent(BuildContext context) {
     if (accountType == AccountType.pending ||
-        (accountType == AccountType.foodStall &&
-            storefrontId == null)) {
+        (accountType == AccountType.foodStall && storefrontId == null)) {
       return _PendingApprovalScreen(
         email: email,
         onRefreshApproval: onRefreshApproval,
@@ -78,11 +74,7 @@ class HomeScreen extends StatelessWidget {
     }
 
     if (appData.isLoading) {
-      return const Scaffold(
-        body: Center(
-          child: CircularProgressIndicator(),
-        ),
-      );
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
     if (appData.loadError != null) {
@@ -93,14 +85,9 @@ class HomeScreen extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text(
-                  'Unable to load your data from Supabase.',
-                ),
+                const Text('Unable to load your data from Supabase.'),
                 const SizedBox(height: 8),
-                Text(
-                  appData.loadError!,
-                  textAlign: TextAlign.center,
-                ),
+                Text(appData.loadError!, textAlign: TextAlign.center),
                 const SizedBox(height: 16),
                 FilledButton(
                   onPressed: appData.retryLoad,
@@ -121,8 +108,7 @@ class HomeScreen extends StatelessWidget {
     if (accountType == AccountType.foodStall) {
       final stall = appData.getStall(storefrontId!);
 
-      if (stall == null ||
-          !appData.canManageStorefront(stall.id)) {
+      if (stall == null || !appData.canManageStorefront(stall.id)) {
         return _PendingApprovalScreen(
           email: email,
           onRefreshApproval: onRefreshApproval,
@@ -249,7 +235,6 @@ class _CustomerHome extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Food to Go'),
         actions: [
-          NotificationButton(appData: appData),
           IconButton(
             tooltip: 'Cart',
             onPressed: onOpenCart,
@@ -258,11 +243,6 @@ class _CustomerHome extends StatelessWidget {
               label: Text('${appData.cart.totalItems}'),
               child: const Icon(Icons.shopping_cart_outlined),
             ),
-          ),
-          IconButton(
-            tooltip: 'Favorites',
-            onPressed: () => _openFavorites(context),
-            icon: const Icon(Icons.favorite_border),
           ),
         ],
       ),
@@ -282,6 +262,13 @@ class _CustomerHome extends StatelessWidget {
                 subtitle: Text(email),
               ),
               const Divider(),
+              NotificationButton(appData: appData, inDrawer: true),
+              _drawerLink(
+                context,
+                Icons.favorite_border,
+                'Favorites',
+                _openFavorites,
+              ),
               _drawerLink(
                 context,
                 Icons.storefront_outlined,
@@ -524,18 +511,14 @@ class _StallCard extends StatelessWidget {
   final AppData appData;
   final VoidCallback onTap;
 
-  Future<void> _toggleStallLike(
-    BuildContext context,
-  ) async {
+  Future<void> _toggleStallLike(BuildContext context) async {
     try {
       await appData.toggleStallLike(stall.id);
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              'Unable to update your storefront like: $error',
-            ),
+            content: Text('Unable to update your storefront like: $error'),
           ),
         );
       }
@@ -552,10 +535,7 @@ class _StallCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            FoodImage(
-              imageUrl: stall.imageUrl,
-              height: 155,
-            ),
+            FoodImage(imageUrl: stall.imageUrl, height: 155),
 
             Padding(
               padding: const EdgeInsets.all(14),
@@ -563,8 +543,7 @@ class _StallCard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Column(
-                      crossAxisAlignment:
-                          CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           stall.name,
@@ -576,9 +555,7 @@ class _StallCard extends StatelessWidget {
                         const SizedBox(height: 4),
                         Text(stall.description),
                         const SizedBox(height: 5),
-                        Text(
-                          '${stall.menu.length} menu items',
-                        ),
+                        Text('${stall.menu.length} menu items'),
                       ],
                     ),
                   ),
@@ -589,20 +566,16 @@ class _StallCard extends StatelessWidget {
                         tooltip: appData.hasLiked(stall.id)
                             ? 'Unlike storefront'
                             : 'Like storefront',
-                        onPressed:
-                            appData.isUpdatingLike(stall.id)
-                                ? null
-                                : () =>
-                                    _toggleStallLike(context),
+                        onPressed: appData.isUpdatingLike(stall.id)
+                            ? null
+                            : () => _toggleStallLike(context),
                         icon: Icon(
                           appData.hasLiked(stall.id)
                               ? Icons.thumb_up
                               : Icons.thumb_up_alt_outlined,
                         ),
                       ),
-                      Text(
-                        '${appData.likesFor(stall.id)}',
-                      ),
+                      Text('${appData.likesFor(stall.id)}'),
                     ],
                   ),
 
@@ -674,12 +647,9 @@ class _OwnerDashboard extends StatelessWidget {
         children: [
           Text(
             'Welcome back',
-            style: Theme.of(context)
-                .textTheme
-                .headlineMedium
-                ?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
+            style: Theme.of(
+              context,
+            ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold),
           ),
 
           const SizedBox(height: 6),
@@ -688,21 +658,15 @@ class _OwnerDashboard extends StatelessWidget {
 
           const SizedBox(height: 22),
 
-          FoodImage(
-            imageUrl: stall.imageUrl,
-            height: 170,
-          ),
+          FoodImage(imageUrl: stall.imageUrl, height: 170),
 
           const SizedBox(height: 16),
 
           Text(
             stall.name,
-            style: Theme.of(context)
-                .textTheme
-                .titleLarge
-                ?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
+            style: Theme.of(
+              context,
+            ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
           ),
 
           Text(stall.description),
@@ -715,21 +679,15 @@ class _OwnerDashboard extends StatelessWidget {
                   ? null
                   : const Icon(Icons.restaurant_menu),
               title: const Text('Menu items'),
-              subtitle: Text(
-                '${stall.menu.length} items',
-              ),
+              subtitle: Text('${stall.menu.length} items'),
             ),
           ),
 
           Card(
             child: ListTile(
-              leading: const Icon(
-                Icons.thumb_up_alt_outlined,
-              ),
+              leading: const Icon(Icons.thumb_up_alt_outlined),
               title: const Text('Storefront likes'),
-              subtitle: Text(
-                '${appData.likesFor(stall.id)} likes',
-              ),
+              subtitle: Text('${appData.likesFor(stall.id)} likes'),
             ),
           ),
 
@@ -740,10 +698,8 @@ class _OwnerDashboard extends StatelessWidget {
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => OwnerMenuScreen(
-                    stallId: stall.id,
-                    appData: appData,
-                  ),
+                  builder: (_) =>
+                      OwnerMenuScreen(stallId: stall.id, appData: appData),
                 ),
               );
             },
@@ -757,15 +713,11 @@ class _OwnerDashboard extends StatelessWidget {
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (_) => OrdersScreen(
-                  appData: appData,
-                  stallId: stall.id,
-                ),
+                builder: (_) =>
+                    OrdersScreen(appData: appData, stallId: stall.id),
               ),
             ),
-            icon: const Icon(
-              Icons.receipt_long_outlined,
-            ),
+            icon: const Icon(Icons.receipt_long_outlined),
             label: const Text('Stall Orders'),
           ),
 
@@ -800,12 +752,10 @@ class _PendingApprovalScreen extends StatefulWidget {
   final VoidCallback onSignOut;
 
   @override
-  State<_PendingApprovalScreen> createState() =>
-      _PendingApprovalScreenState();
+  State<_PendingApprovalScreen> createState() => _PendingApprovalScreenState();
 }
 
-class _PendingApprovalScreenState
-    extends State<_PendingApprovalScreen> {
+class _PendingApprovalScreenState extends State<_PendingApprovalScreen> {
   bool _refreshing = false;
   String? _refreshMessage;
 
@@ -826,8 +776,7 @@ class _PendingApprovalScreenState
     } catch (error) {
       if (mounted) {
         setState(() {
-          _refreshMessage =
-              'Unable to check approval: $error';
+          _refreshMessage = 'Unable to check approval: $error';
         });
       }
     } finally {
@@ -858,38 +807,27 @@ class _PendingApprovalScreenState
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
-                Icons.hourglass_top_rounded,
-                size: 65,
-              ),
+              const Icon(Icons.hourglass_top_rounded, size: 65),
 
               const SizedBox(height: 18),
 
               Text(
                 'Account Pending',
-                style: Theme.of(context)
-                    .textTheme
-                    .headlineSmall
-                    ?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
               ),
 
               const SizedBox(height: 10),
 
-              Text(
-                widget.message,
-                textAlign: TextAlign.center,
-              ),
+              Text(widget.message, textAlign: TextAlign.center),
 
               const SizedBox(height: 12),
 
               Text(
                 widget.email,
                 style: TextStyle(
-                  color: Theme.of(context)
-                      .colorScheme
-                      .onSurfaceVariant,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ),
 
@@ -900,17 +838,12 @@ class _PendingApprovalScreenState
                   onPressed: _refreshing ? null : _refresh,
                   icon: const Icon(Icons.refresh),
                   label: Text(
-                    _refreshing
-                        ? 'Checking approval…'
-                        : 'Check approval',
+                    _refreshing ? 'Checking approval…' : 'Check approval',
                   ),
                 ),
 
               if (_refreshMessage != null)
-                Text(
-                  _refreshMessage!,
-                  textAlign: TextAlign.center,
-                ),
+                Text(_refreshMessage!, textAlign: TextAlign.center),
 
               OutlinedButton.icon(
                 onPressed: widget.onSignOut,

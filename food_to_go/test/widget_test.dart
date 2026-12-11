@@ -14,7 +14,23 @@ class _AdminTestData extends AppData {
 
   bool approved = false;
   bool renameBeforeApproval = false;
-  String requestedName = 'Campus Cafe';
+  String? requestedName = 'Campus Cafe';
+
+  @override
+  Future<List<FoodStall>> loadUnassignedStorefronts() async => [];
+
+  @override
+  Future<void> approveUnnamedStorefront(
+    String userId, {
+    String? newName,
+    String? existingId,
+  }) async {
+    expect(userId, 'stall-user');
+    expect(newName, 'Campus Noodles');
+    expect(existingId, isNull);
+    approved = true;
+  }
+
   String? declineReason;
 
   bool archived = false;
@@ -227,13 +243,19 @@ void main() {
     expect(find.text('Best Sellers'), findsOneWidget);
     expect(find.text('Favorites'), findsOneWidget);
     expect(find.byTooltip('Settings'), findsNothing);
-    for (final action in ['Notifications', 'Cart', 'Favorites']) {
-      expect(find.byTooltip(action), findsOneWidget);
-    }
+    expect(find.byTooltip('Cart'), findsOneWidget);
+    expect(find.byTooltip('Notifications'), findsNothing);
+    expect(find.byTooltip('Favorites'), findsNothing);
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.byTooltip('Open navigation menu'));
     await tester.pumpAndSettle();
+    for (final label in ['Notifications', 'Favorites']) {
+      expect(
+        find.descendant(of: find.byType(Drawer), matching: find.text(label)),
+        findsOneWidget,
+      );
+    }
     expect(find.text('See all stalls'), findsOneWidget);
     expect(find.text('My Orders'), findsOneWidget);
     expect(find.text('Reports & Concerns'), findsOneWidget);
@@ -494,5 +516,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(appData.deleted, isTrue);
     expect(find.text('Missing pickup number'), findsNothing);
+  });
+  testWidgets('admin can approve an older application with no stall name', (
+    tester,
+  ) async {
+    final appData = _AdminTestData()..requestedName = null;
+    addTearDown(appData.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(
+          email: 'admin@example.com',
+          accountType: AccountType.admin,
+          storefrontId: null,
+          appData: appData,
+        ),
+      ),
+    );
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(Drawer),
+        matching: find.text('Approval Requests'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Choose storefront'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Campus Noodles');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm approval'));
+    await tester.pumpAndSettle();
+    expect(appData.approved, isTrue);
+    expect(find.text('No requests need your attention.'), findsOneWidget);
   });
 }

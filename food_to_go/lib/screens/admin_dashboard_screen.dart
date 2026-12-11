@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../services/app_data.dart';
+import '../models/food_stall.dart';
 
 enum AdminSection {
   dashboard,
@@ -116,14 +117,38 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   Future<void> _approve(PendingStallAccount account) async {
-    if (_processing || (account.requestedName?.trim().isEmpty ?? true)) return;
+    if (_processing) return;
+    final needsName = account.requestedName?.trim().isEmpty ?? true;
+    final assignment = needsName ? await _chooseStorefront(account) : null;
+    if (!mounted || _processing || (needsName && assignment == null)) return;
     setState(() {
       _processing = true;
       _error = null;
     });
 
     try {
-      await widget.appData.approveRequestedStorefront(account);
+      if (assignment == null) {
+        await widget.appData.approveRequestedStorefront(account);
+      } else {
+        final requests = await widget.appData.loadPendingStallAccounts();
+        final current = requests
+            .where((request) => request.userId == account.userId)
+            .firstOrNull;
+        if (current == null ||
+            (current.requestedName?.trim().isNotEmpty ?? false)) {
+          await _loadCurrentSection();
+          if (mounted)
+            _showApprovalMessage(
+              'The request changed. Review the updated list.',
+            );
+          return;
+        }
+        await widget.appData.approveUnnamedStorefront(
+          account.userId,
+          newName: assignment.name,
+          existingId: assignment.id,
+        );
+      }
 
       if (!mounted) return;
 
@@ -147,6 +172,77 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         });
       }
     }
+  }
+
+  Future<({String? name, String? id})?> _chooseStorefront(
+    PendingStallAccount account,
+  ) {
+    final storefronts = widget.appData.loadUnassignedStorefronts();
+    String? existingId;
+    var name = '';
+    return showDialog<({String? name, String? id})>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          scrollable: true,
+          title: const Text('Choose a storefront'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(account.email),
+              FutureBuilder<List<FoodStall>>(
+                future: storefronts,
+                builder: (context, snapshot) {
+                  final stalls = snapshot.data ?? [];
+                  if (stalls.isEmpty) return const SizedBox.shrink();
+                  return DropdownButtonFormField<String>(
+                    initialValue: existingId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Unassigned storefront',
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        child: Text('Create a new storefront'),
+                      ),
+                      for (final stall in stalls)
+                        DropdownMenuItem(
+                          value: stall.id,
+                          child: Text(stall.name),
+                        ),
+                    ],
+                    onChanged: (value) => refresh(() => existingId = value),
+                  );
+                },
+              ),
+              if (existingId == null)
+                TextField(
+                  maxLength: 80,
+                  decoration: const InputDecoration(
+                    labelText: 'New storefront name',
+                  ),
+                  onChanged: (value) => refresh(() => name = value.trim()),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: existingId == null && name.isEmpty
+                  ? null
+                  : () => Navigator.pop(context, (
+                      name: existingId == null ? name : null,
+                      id: existingId,
+                    )),
+              child: const Text('Confirm approval'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   // ============================================================
@@ -586,7 +682,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
                     Text(
                       account.requestedName ??
-                          'Waiting for the applicant to save a stall name',
+                          'No name submitted. Choose a storefront to approve.',
                     ),
 
                     const SizedBox(height: 8),
@@ -612,13 +708,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       children: [
                         Expanded(
                           child: FilledButton(
-                            onPressed:
-                                _processing ||
-                                    (account.requestedName?.trim().isEmpty ??
-                                        true)
+                            onPressed: _processing
                                 ? null
                                 : () => _approve(account),
-                            child: const Text('Approve'),
+                            child: Text(
+                              (account.requestedName?.trim().isEmpty ?? true)
+                                  ? 'Choose storefront'
+                                  : 'Approve',
+                            ),
                           ),
                         ),
 
