@@ -1,3 +1,5 @@
+String pickupCode(String id) => id.length <= 8 ? id : id.substring(0, 8);
+
 class PickupOrder {
   PickupOrder.fromMap(Map<String, dynamic> row)
     : id = row['order_id'] as String,
@@ -13,6 +15,10 @@ class PickupOrder {
   final String paymentMethod;
   final String status;
   final List<Map<String, dynamic>> items;
+
+  String get code => pickupCode(id);
+
+  Object get stallKey => items.firstOrNull?['stall_id'] ?? stallName;
 
   String get statusLabel => switch (status) {
     'placed' => 'Order placed',

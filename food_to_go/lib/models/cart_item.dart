@@ -1,9 +1,6 @@
 import 'food_item.dart';
 
-enum PurchaseType {
-  solo,
-  meal,
-}
+enum PurchaseType { solo, meal }
 
 class CartItem {
   final FoodItem food;
@@ -17,19 +14,14 @@ class CartItem {
   });
 
   double get unitPrice =>
-      purchaseType == PurchaseType.meal
-          ? food.mealPrice
-          : food.soloPrice;
+      purchaseType == PurchaseType.meal ? food.mealPrice! : food.soloPrice!;
 
   double get subtotal => unitPrice * quantity;
 
   String get purchaseLabel =>
       purchaseType == PurchaseType.meal ? 'Meal' : 'Solo';
 
-  CartItem copyWith({
-    int? quantity,
-    PurchaseType? purchaseType,
-  }) {
+  CartItem copyWith({int? quantity, PurchaseType? purchaseType}) {
     return CartItem(
       food: food,
       purchaseType: purchaseType ?? this.purchaseType,

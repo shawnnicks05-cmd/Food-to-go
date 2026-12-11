@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../widgets/canteen_ui.dart';
 
 import '../models/food_stall.dart';
 import '../services/app_data.dart';
@@ -15,6 +17,20 @@ class StallMenuScreen extends StatelessWidget {
 
   final String stallId;
   final AppData appData;
+
+  Future<void> _saveFood(BuildContext context, String id) async {
+    try {
+      await appData.toggleFavorite(id);
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not update favorites. Try again.'),
+          ),
+        );
+      }
+    }
+  }
 
   Future<void> _toggleStallLike(BuildContext context, FoodStall stall) async {
     try {
@@ -46,9 +62,10 @@ class StallMenuScreen extends StatelessWidget {
         title: Text(stall.name),
         actions: [
           AnimatedBuilder(
-            animation: appData,
+            animation: appData.cart,
             builder: (context, _) {
               return IconButton(
+                tooltip: 'Cart',
                 onPressed: () {
                   Navigator.push(
                     context,
@@ -77,7 +94,11 @@ class StallMenuScreen extends StatelessWidget {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              FoodImage(imageUrl: stall.imageUrl, height: 170),
+              FoodImage(
+                imageUrl: stall.imageUrl,
+                height: 170,
+                placeholderIcon: Icons.storefront_outlined,
+              ),
               const SizedBox(height: 16),
               Text(
                 stall.name,
@@ -88,32 +109,38 @@ class StallMenuScreen extends StatelessWidget {
               const SizedBox(height: 5),
               Text(stall.description),
               const SizedBox(height: 8),
-              Text(
-                stall.acceptsOrders
-                    ? 'Open · Pickup in about ${stall.pickupMinutes} minutes'
-                    : 'Closed for orders',
+              Align(
+                alignment: Alignment.centerLeft,
+                child: StatusLabel(
+                  stall.acceptsOrders
+                      ? 'Open · Pickup in about ${stall.pickupMinutes} minutes'
+                      : 'Closed for orders',
+                  attention: !stall.acceptsOrders,
+                ),
               ),
               if (stall.opensAt != null && stall.closesAt != null)
                 Text(
                   'Daily hours ${stall.opensAt} – ${stall.closesAt} (PH time)',
                 ),
               const SizedBox(height: 16),
-              Row(
+              Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   const Icon(Icons.thumb_up_alt_outlined, size: 18),
-                  const SizedBox(width: 6),
                   Text('${appData.likesFor(stall.id)} likes'),
-                  const Spacer(),
                   TextButton.icon(
                     onPressed: appData.isUpdatingLike(stall.id)
                         ? null
                         : () => _toggleStallLike(context, stall),
                     icon: Icon(
                       appData.hasLiked(stall.id)
-                          ? Icons.thumb_up
-                          : Icons.thumb_up_alt_outlined,
+                          ? Icons.favorite
+                          : Icons.favorite_border,
                     ),
-                    label: Text(appData.hasLiked(stall.id) ? 'Unlike' : 'Like'),
+                    label: Text(
+                      appData.hasLiked(stall.id) ? 'Saved stall' : 'Save stall',
+                    ),
                   ),
                 ],
               ),
@@ -177,7 +204,7 @@ class StallMenuScreen extends StatelessWidget {
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
-                                  'From ₱${food.soloPrice.toStringAsFixed(2)}',
+                                  'From ₱${food.lowestPrice.toStringAsFixed(2)}',
                                   style: const TextStyle(
                                     fontWeight: FontWeight.bold,
                                   ),
@@ -185,7 +212,15 @@ class StallMenuScreen extends StatelessWidget {
                               ],
                             ),
                           ),
-                          const Icon(Icons.chevron_right),
+                          IconButton(
+                            tooltip: appData.isFavorite(food.id)
+                                ? 'Remove saved food'
+                                : 'Save food',
+                            isSelected: appData.isFavorite(food.id),
+                            icon: const Icon(Icons.favorite_border),
+                            selectedIcon: const Icon(Icons.favorite),
+                            onPressed: () => _saveFood(context, food.id),
+                          ),
                         ],
                       ),
                     ),

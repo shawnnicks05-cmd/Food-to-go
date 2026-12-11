@@ -1,7 +1,7 @@
-
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../services/app_data.dart';
+import '../models/food_stall.dart';
 import '../services/theme_controller.dart';
 import 'profile_screen.dart';
 
@@ -12,19 +12,19 @@ class SettingsScreen extends StatelessWidget {
     required this.onSignOut,
     required this.appData,
     required this.profileMetadata,
+    this.stall,
   });
 
   final String email;
   final VoidCallback onSignOut;
   final AppData appData;
   final dynamic profileMetadata;
+  final FoodStall? stall;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Settings'),
-      ),
+      appBar: AppBar(title: const Text('Settings')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -33,9 +33,7 @@ class SettingsScreen extends StatelessWidget {
             child: ListTile(
               leading: const Icon(Icons.person_outline),
               title: const Text('My Profile'),
-              subtitle: const Text(
-                'View your account information.',
-              ),
+              subtitle: const Text('View your account information.'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () {
                 Navigator.push(
@@ -45,6 +43,7 @@ class SettingsScreen extends StatelessWidget {
                       appData: appData,
                       profileMetadata: profileMetadata,
                       email: email,
+                      stall: stall,
                     ),
                   ),
                 );
@@ -62,13 +61,9 @@ class SettingsScreen extends StatelessWidget {
                 final isDark = mode == ThemeMode.dark;
 
                 return SwitchListTile(
-                  secondary: Icon(
-                    isDark ? Icons.dark_mode : Icons.light_mode,
-                  ),
+                  secondary: Icon(isDark ? Icons.dark_mode : Icons.light_mode),
                   title: const Text('Change appearance'),
-                  subtitle: Text(
-                    isDark ? 'Dark Mode' : 'Light Mode',
-                  ),
+                  subtitle: Text(isDark ? 'Dark Mode' : 'Light Mode'),
                   value: isDark,
                   onChanged: ThemeController.setDarkMode,
                 );
@@ -82,19 +77,13 @@ class SettingsScreen extends StatelessWidget {
           Card(
             child: ListTile(
               leading: const Icon(Icons.help_outline),
-              title: const Text(
-                'Frequently Asked Questions',
-              ),
-              subtitle: const Text(
-                'Find answers about Food to Go.',
-              ),
+              title: const Text('Frequently Asked Questions'),
+              subtitle: const Text('Find answers about Food to Go.'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () {
                 Navigator.push(
                   context,
-                  MaterialPageRoute(
-                    builder: (_) => const FAQScreen(),
-                  ),
+                  MaterialPageRoute(builder: (_) => const FAQScreen()),
                 );
               },
             ),
@@ -105,17 +94,15 @@ class SettingsScreen extends StatelessWidget {
           // Logout
           Card(
             child: ListTile(
-              leading: const Icon(
+              leading: Icon(
                 Icons.logout,
-                color: Colors.red,
+                color: Theme.of(context).colorScheme.error,
               ),
-              title: const Text(
+              title: Text(
                 'Log out',
-                style: TextStyle(color: Colors.red),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
-              subtitle: const Text(
-                'Sign out of your account.',
-              ),
+              subtitle: const Text('Sign out of your account.'),
               onTap: () => _confirmLogout(context),
             ),
           ),
@@ -164,8 +151,7 @@ class FAQScreen extends StatelessWidget {
     },
     {
       'question': 'How do I add food to Favorites?',
-      'answer':
-          'Open a food item and tap the favorite icon to save it.',
+      'answer': 'Open a food item and tap the favorite icon to save it.',
     },
     {
       'question': 'Can I edit my cart?',
@@ -202,9 +188,7 @@ class FAQScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Frequently Asked Questions'),
-      ),
+      appBar: AppBar(title: const Text('Frequently Asked Questions')),
       body: ListView.builder(
         padding: const EdgeInsets.all(14),
         itemCount: questions.length,
@@ -217,13 +201,9 @@ class FAQScreen extends StatelessWidget {
               leading: const Icon(Icons.help_outline),
               title: Text(
                 item['question']!,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w600,
-                ),
+                style: const TextStyle(fontWeight: FontWeight.w600),
               ),
-              childrenPadding: const EdgeInsets.fromLTRB(
-                16, 0, 16, 16,
-              ),
+              childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               children: [
                 Align(
                   alignment: Alignment.centerLeft,

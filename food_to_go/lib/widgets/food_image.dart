@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class FoodImage extends StatelessWidget {
   final String imageUrl;
@@ -10,30 +10,40 @@ class FoodImage extends StatelessWidget {
     required this.imageUrl,
     this.height = 120,
     this.width = double.infinity,
+    this.placeholderIcon = Icons.restaurant_menu,
   });
+
+  final IconData placeholderIcon;
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final placeholder = SizedBox(
+      height: height,
+      width: width,
+      child: ColoredBox(
+        color: colors.primaryContainer,
+        child: Center(
+          child: Icon(
+            placeholderIcon,
+            size: height < 64 ? 22 : 36,
+            color: colors.onPrimaryContainer,
+          ),
+        ),
+      ),
+    );
+
     return ClipRRect(
       borderRadius: BorderRadius.circular(14),
-      child: Image.network(
-        imageUrl,
-        height: height,
-        width: width,
-        fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) {
-          return Container(
-            height: height,
-            width: width,
-            color: Colors.grey.shade200,
-            child: const Icon(
-              Icons.fastfood,
-              size: 40,
-              color: Colors.grey,
+      child: imageUrl.trim().isEmpty
+          ? placeholder
+          : Image.network(
+              imageUrl,
+              height: height,
+              width: width,
+              fit: BoxFit.cover,
+              errorBuilder: (context, error, stackTrace) => placeholder,
             ),
-          );
-        },
-      ),
     );
   }
 }

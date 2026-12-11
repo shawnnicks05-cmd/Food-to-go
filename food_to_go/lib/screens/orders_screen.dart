@@ -1,16 +1,26 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../widgets/canteen_ui.dart';
 
 import '../models/pickup_order.dart';
 import '../services/app_data.dart';
 import 'cart_screen.dart';
 
 class OrdersScreen extends StatefulWidget {
-  const OrdersScreen({super.key, required this.appData, this.stallId});
+  const OrdersScreen({
+    super.key,
+    required this.appData,
+    this.stallId,
+    this.initialStatus,
+    this.focusOrder,
+  });
 
   final AppData appData;
   final String? stallId;
+  final String? initialStatus;
+  final PickupOrder? focusOrder;
 
   @override
   State<OrdersScreen> createState() => _OrdersScreenState();
@@ -22,6 +32,14 @@ class _OrdersScreenState extends State<OrdersScreen> {
   bool _loading = false;
   bool _saving = false;
   Timer? _refreshTimer;
+  late String _status = widget.initialStatus ?? 'all';
+
+  bool _isFocused(PickupOrder order) {
+    final focus = widget.focusOrder;
+    return focus != null &&
+        order.id == focus.id &&
+        order.stallKey == focus.stallKey;
+  }
 
   @override
   void initState() {
@@ -125,6 +143,11 @@ class _OrdersScreenState extends State<OrdersScreen> {
   @override
   Widget build(BuildContext context) {
     final orders = _orders;
+    final visible = (orders ?? <PickupOrder>[])
+        .where((order) => _status == 'all' || order.status == _status)
+        .toList();
+    final index = visible.indexWhere(_isFocused);
+    if (index > 0) visible.insert(0, visible.removeAt(index));
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.stallId == null ? 'My Orders' : 'Stall Orders'),
@@ -142,10 +165,27 @@ class _OrdersScreenState extends State<OrdersScreen> {
               padding: const EdgeInsets.all(16),
               children: [
                 if (_error != null) Text(_error!),
-                if (orders?.isEmpty == true && _error == null)
-                  const Text('No orders yet.'),
-                for (final order in orders ?? <PickupOrder>[])
-                  _orderCard(context, order),
+                if (widget.stallId != null)
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final (value, label) in [
+                        ('all', 'All'),
+                        ('placed', 'New'),
+                        ('preparing', 'Preparing'),
+                        ('ready', 'Ready'),
+                        ('completed', 'Picked up'),
+                      ])
+                        ChoiceChip(
+                          label: Text(label),
+                          selected: _status == value,
+                          onSelected: (_) => setState(() => _status = value),
+                        ),
+                    ],
+                  ),
+                if (visible.isEmpty && _error == null)
+                  const Text('No orders here yet.'),
+                for (final order in visible) _orderCard(context, order),
               ],
             ),
     );
@@ -159,6 +199,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
     );
     final action = order.nextAction;
     return Card(
+      color: _isFocused(order)
+          ? Theme.of(context).colorScheme.primaryContainer
+          : null,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -168,11 +211,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
               order.stallName,
               style: Theme.of(context).textTheme.titleLarge,
             ),
-            Text('#${order.id.substring(0, 8)} · $date $time'),
-            Text(
-              order.statusLabel,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
+            Text('#${order.code} · $date $time'),
+            const SizedBox(height: 8),
+            StatusLabel(order.statusLabel, attention: order.status == 'ready'),
+            const SizedBox(height: 8),
             Text(order.paymentMethod),
             const Divider(),
             for (final item in order.items)

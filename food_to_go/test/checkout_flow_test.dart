@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:food_to_go/account_type.dart';
 import 'package:food_to_go/home_screen.dart';
@@ -129,7 +129,7 @@ void main() {
 
     expect(find.text('₱195.00'), findsOneWidget);
     expect(find.byTooltip('Increase quantity'), findsNothing);
-    await tap(find.text('Edit quantities'));
+    await tap(find.text('Edit items'));
     await tap(find.byTooltip('Increase quantity').first);
     expect(appData.cart.totalItems, 4);
     await tap(find.byTooltip('Decrease quantity').first);

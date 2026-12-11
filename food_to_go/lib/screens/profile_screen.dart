@@ -1,5 +1,5 @@
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../models/food_stall.dart';
@@ -12,12 +12,14 @@ class ProfileScreen extends StatefulWidget {
     required this.profileMetadata,
     required this.appData,
     this.stall,
+    this.onOpenSettings,
   });
 
   final String email;
   final Map<String, dynamic> profileMetadata;
   final AppData appData;
   final FoodStall? stall;
+  final VoidCallback? onOpenSettings;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -282,6 +284,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
+          if (widget.onOpenSettings != null)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.settings_outlined),
+                title: const Text('Account settings'),
+                subtitle: const Text('Appearance and log out'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: widget.onOpenSettings,
+              ),
+            ),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(18),
@@ -300,6 +312,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         children: [
                           CircleAvatar(
                             radius: 48,
+                            backgroundColor: Theme.of(
+                              context,
+                            ).colorScheme.primaryContainer,
+                            foregroundColor: Theme.of(
+                              context,
+                            ).colorScheme.onPrimaryContainer,
                             backgroundImage: _avatarImage,
                             child: _avatarImage == null
                                 ? const Icon(Icons.person, size: 48)

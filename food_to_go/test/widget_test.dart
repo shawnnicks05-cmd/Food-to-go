@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:food_to_go/account_type.dart';
@@ -7,7 +7,32 @@ import 'package:food_to_go/main.dart';
 import 'package:food_to_go/home_screen.dart';
 import 'package:food_to_go/models/food_stall.dart';
 import 'package:food_to_go/models/food_item.dart';
+import 'package:food_to_go/models/pickup_order.dart';
 import 'package:food_to_go/services/app_data.dart';
+import 'package:food_to_go/services/theme_controller.dart';
+
+class _LiveStallData extends AppData {
+  _LiveStallData(FoodStall stall) : super.withStalls([stall]);
+
+  VoidCallback? publishChange;
+  void Function(bool)? setConnection;
+  List<PickupOrder> orders = [];
+
+  @override
+  VoidCallback watchStallOrders(
+    String stallId, {
+    required VoidCallback onChange,
+    required void Function(bool connected) onConnection,
+  }) {
+    expect(stallId, 'stall');
+    publishChange = onChange;
+    setConnection = onConnection;
+    return () => publishChange = null;
+  }
+
+  @override
+  Future<List<PickupOrder>> loadActiveOrders({String? stallId}) async => orders;
+}
 
 class _AdminTestData extends AppData {
   _AdminTestData() : super.withStalls([]);
@@ -164,12 +189,9 @@ void main() {
 
     expect(find.text('Create your account'), findsOneWidget);
     expect(find.text('Confirm password'), findsOneWidget);
-    expect(find.text('Regular'), findsOneWidget);
+    expect(find.text('Student or faculty'), findsOneWidget);
     expect(find.text('Food stall'), findsOneWidget);
-    expect(
-      find.text('For students and professors (USJ-R email required)'),
-      findsOneWidget,
-    );
+    expect(find.text('Use your USJ-R email.'), findsOneWidget);
 
     await tester.tap(find.text('Food stall'));
     await tester.pumpAndSettle();
@@ -177,9 +199,102 @@ void main() {
     expect(find.text('Gmail address'), findsOneWidget);
 
     expect(
-      find.text('For food stall accounts (Gmail required)'),
+      find.text('Use Gmail. Your stall needs admin approval.'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('reset form keeps the email on a narrow phone', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const FoodToGoApp(supabaseConfigured: false));
+    final email = find.widgetWithText(TextFormField, 'Email address');
+    await tester.enterText(email, 'student@usjr.edu.ph');
+    await tester.tap(find.text('Forgot password?'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reset your password'), findsOneWidget);
+    expect(find.text('student@usjr.edu.ph'), findsOneWidget);
+    expect(find.text('Password'), findsNothing);
+    await tester.tap(find.text('Back to log in'));
+    await tester.pumpAndSettle();
+    expect(find.text('Welcome back'), findsOneWidget);
+    expect(find.text('student@usjr.edu.ph'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('student navigation is visible at desktop width', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1200, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final appData = AppData.withStalls([]);
+    addTearDown(appData.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(
+          email: 'student@usjr.edu.ph',
+          accountType: AccountType.regular,
+          storefrontId: null,
+          appData: appData,
+        ),
+      ),
+    );
+    expect(find.byTooltip('Open navigation menu'), findsNothing);
+    expect(find.text('Notifications'), findsOneWidget);
+    await tester.tap(find.text('My Orders'));
+    await tester.pumpAndSettle();
+    expect(find.text('My Orders'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the app theme works across roles on a narrow phone', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    addTearDown(() => ThemeController.setDarkMode(false));
+    final appData = AppData.withStalls([
+      FoodStall(
+        id: 'stall',
+        name: 'Campus Kitchen',
+        imageUrl: '',
+        description: '',
+        menu: [],
+      ),
+    ]);
+    addTearDown(appData.dispose);
+    await tester.pumpWidget(const FoodToGoApp(supabaseConfigured: false));
+    final auth = tester.element(find.byType(AuthScreen));
+    final navigator = Navigator.of(auth);
+
+    for (final (role, title) in [
+      (AccountType.regular, 'Available Stalls'),
+      (AccountType.foodStall, 'Welcome, Campus Kitchen'),
+      (AccountType.admin, 'Admin workspace'),
+    ]) {
+      navigator.push<void>(
+        MaterialPageRoute(
+          builder: (_) => HomeScreen(
+            accountType: role,
+            email: 'test@example.com',
+            storefrontId: role == AccountType.foodStall ? 'stall' : null,
+            appData: appData,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final isDark in [false, true]) {
+        ThemeController.setDarkMode(isDark);
+        await tester.pumpAndSettle();
+        final context = tester.element(find.text(title));
+        expect(
+          Theme.of(context).brightness,
+          isDark ? Brightness.dark : Brightness.light,
+        );
+        expect(tester.takeException(), isNull);
+      }
+      ThemeController.setDarkMode(false);
+      navigator.pop();
+      await tester.pumpAndSettle();
+    }
   });
 
   testWidgets('customer home and profile fit a narrow mobile viewport', (
@@ -245,12 +360,13 @@ void main() {
     expect(find.byTooltip('Settings'), findsNothing);
     expect(find.byTooltip('Cart'), findsOneWidget);
     expect(find.byTooltip('Notifications'), findsNothing);
-    expect(find.byTooltip('Favorites'), findsNothing);
+    expect(find.byTooltip('Favorites'), findsOneWidget);
+    expect(find.byTooltip('Profile'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.byTooltip('Open navigation menu'));
     await tester.pumpAndSettle();
-    for (final label in ['Notifications', 'Favorites']) {
+    for (final label in ['Home', 'Notifications']) {
       expect(
         find.descendant(of: find.byType(Drawer), matching: find.text(label)),
         findsOneWidget,
@@ -298,7 +414,7 @@ void main() {
     );
 
     expect(find.text('Food Stall Dashboard'), findsOneWidget);
-    expect(find.text('Waffle Time'), findsOneWidget);
+    expect(find.text('Welcome, Waffle Time'), findsOneWidget);
     expect(find.text('Manage Menu'), findsOneWidget);
     expect(find.byTooltip('My profile'), findsOneWidget);
     await tester.tap(find.byTooltip('My profile'));
@@ -332,6 +448,60 @@ void main() {
 
     appData.dispose();
   });
+
+  testWidgets(
+    'stall order counts react to live changes and poll on disconnect',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final data = _LiveStallData(
+        FoodStall(
+          id: 'stall',
+          name: 'Campus Kitchen',
+          description: '',
+          imageUrl: '',
+          menu: [],
+        ),
+      );
+      addTearDown(data.dispose);
+      PickupOrder order(String status) => PickupOrder.fromMap({
+        'order_id': 'test-order',
+        'stall_name': 'Campus Kitchen',
+        'created_at': '2026-01-01T00:00:00Z',
+        'payment_method': 'Cash on Pickup',
+        'status': status,
+        'items': <Map<String, dynamic>>[],
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HomeScreen(
+            email: 'stall@example.com',
+            accountType: AccountType.foodStall,
+            storefrontId: 'stall',
+            appData: data,
+          ),
+        ),
+      );
+      data.setConnection!(true);
+      await tester.pumpAndSettle();
+      expect(find.text('New · 0'), findsOneWidget);
+      data.orders = [order('placed')];
+      data.publishChange!();
+      await tester.pumpAndSettle();
+      expect(find.text('New · 1'), findsOneWidget);
+      data.orders = [order('preparing')];
+      data.publishChange!();
+      await tester.pumpAndSettle();
+      expect(find.text('Preparing · 1'), findsOneWidget);
+      data.setConnection!(false);
+      data.orders = [order('ready')];
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump();
+      expect(find.text('Reconnecting…'), findsOneWidget);
+      expect(find.text('Ready · 1'), findsOneWidget);
+    },
+  );
 
   testWidgets('students can search and hide unavailable food', (tester) async {
     final appData = AppData.withStalls([

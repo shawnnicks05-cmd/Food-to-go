@@ -1,4 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../widgets/canteen_ui.dart';
+import '../widgets/role_scaffold.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../services/app_data.dart';
@@ -43,6 +46,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   bool _loading = false;
   bool _processing = false;
   String? _error;
+  int _loadId = 0;
+  int? _pendingCount;
 
   @override
   void initState() {
@@ -55,6 +60,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   // ============================================================
 
   Future<void> _loadCurrentSection() async {
+    final loadId = ++_loadId;
+    bool isCurrent() => mounted && _loadId == loadId;
     setState(() {
       _loading = true;
       _error = null;
@@ -63,33 +70,46 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     try {
       switch (_section) {
         case AdminSection.dashboard:
+          // A dashboard refresh should still work if approvals are unavailable.
+          try {
+            final accounts = await widget.appData.loadPendingStallAccounts();
+            if (isCurrent()) _pendingCount = accounts.length;
+          } catch (_) {}
           break;
 
         case AdminSection.approvalRequests:
-          _accounts = await widget.appData.loadPendingStallAccounts();
+          final accounts = await widget.appData.loadPendingStallAccounts();
+          if (isCurrent()) {
+            _accounts = accounts;
+            _pendingCount = accounts.length;
+          }
           break;
 
         case AdminSection.reports:
-          _reports = await widget.appData.loadFeedback('Report');
+          final reports = await widget.appData.loadFeedback('Report');
+          if (isCurrent()) _reports = reports;
           break;
 
         case AdminSection.concerns:
-          _concerns = await widget.appData.loadFeedback('Concern');
+          final concerns = await widget.appData.loadFeedback('Concern');
+          if (isCurrent()) _concerns = concerns;
           break;
 
         case AdminSection.archivedTickets:
-          _archivedTickets = await widget.appData.loadArchivedFeedback();
+          final tickets = await widget.appData.loadArchivedFeedback();
+          if (isCurrent()) _archivedTickets = tickets;
           break;
 
         case AdminSection.topFavoriteFoods:
         case AdminSection.favoriteCategoryPerStall:
-          _favoriteDashboard = await widget.appData.loadFavoriteDashboard();
+          final metrics = await widget.appData.loadFavoriteDashboard();
+          if (isCurrent()) _favoriteDashboard = metrics;
           break;
       }
     } catch (error) {
-      _error = error.toString();
+      if (isCurrent()) _error = error.toString();
     } finally {
-      if (mounted) {
+      if (isCurrent()) {
         setState(() {
           _loading = false;
         });
@@ -137,10 +157,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         if (current == null ||
             (current.requestedName?.trim().isNotEmpty ?? false)) {
           await _loadCurrentSection();
-          if (mounted)
+          if (mounted) {
             _showApprovalMessage(
               'The request changed. Review the updated list.',
             );
+          }
           return;
         }
         await widget.appData.approveUnnamedStorefront(
@@ -375,8 +396,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       _section = section;
     });
 
-    Navigator.pop(context);
-
     _loadCurrentSection();
   }
 
@@ -386,7 +405,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return RoleScaffold(
       appBar: AppBar(
         title: Text(_title),
         actions: [
@@ -398,96 +417,104 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         ],
       ),
 
-      drawer: Drawer(
-        child: SafeArea(
-          child: ListView(
-            padding: EdgeInsets.zero,
-            children: [
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(24),
-                color: Theme.of(context).colorScheme.primaryContainer,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const CircleAvatar(
-                      radius: 28,
-                      child: Icon(Icons.admin_panel_settings),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Food to Go',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const Text('Administrator'),
-                  ],
-                ),
-              ),
-
-              _drawerItem(
-                icon: Icons.dashboard_outlined,
-                title: 'Dashboard',
-                section: AdminSection.dashboard,
-              ),
-
-              _drawerItem(
-                icon: Icons.flag_outlined,
-                title: 'Reports',
-                section: AdminSection.reports,
-              ),
-
-              _drawerItem(
-                icon: Icons.message_outlined,
-                title: 'Concerns',
-                section: AdminSection.concerns,
-              ),
-
-              _drawerItem(
-                icon: Icons.archive_outlined,
-                title: 'Archived Tickets',
-                section: AdminSection.archivedTickets,
-              ),
-
-              _drawerItem(
-                icon: Icons.fact_check_outlined,
-                title: 'Approval Requests',
-                section: AdminSection.approvalRequests,
-              ),
-
-              const Divider(),
-
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'ANALYTICS',
-                    style: Theme.of(context).textTheme.labelSmall,
+      navigation: (context, close) => SafeArea(
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(24),
+              color: Theme.of(context).colorScheme.primaryContainer,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const CircleAvatar(
+                    radius: 28,
+                    child: Icon(Icons.admin_panel_settings),
                   ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Food to Go',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const Text('Administrator'),
+                ],
+              ),
+            ),
+
+            _drawerItem(
+              close: close,
+              icon: Icons.dashboard_outlined,
+              title: 'Dashboard',
+              section: AdminSection.dashboard,
+            ),
+
+            _drawerItem(
+              close: close,
+              icon: Icons.flag_outlined,
+              title: 'Reports',
+              section: AdminSection.reports,
+            ),
+
+            _drawerItem(
+              close: close,
+              icon: Icons.message_outlined,
+              title: 'Concerns',
+              section: AdminSection.concerns,
+            ),
+
+            _drawerItem(
+              close: close,
+              icon: Icons.archive_outlined,
+              title: 'Archived Tickets',
+              section: AdminSection.archivedTickets,
+            ),
+
+            _drawerItem(
+              close: close,
+              icon: Icons.fact_check_outlined,
+              title: 'Approval Requests',
+              section: AdminSection.approvalRequests,
+            ),
+
+            const Divider(),
+
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'ANALYTICS',
+                  style: Theme.of(context).textTheme.labelSmall,
                 ),
               ),
+            ),
 
-              _drawerItem(
-                icon: Icons.leaderboard_outlined,
-                title: 'Top 3 Favorite Foods',
-                section: AdminSection.topFavoriteFoods,
+            _drawerItem(
+              close: close,
+              icon: Icons.leaderboard_outlined,
+              title: 'Top 3 Favorite Foods',
+              section: AdminSection.topFavoriteFoods,
+            ),
+
+            _drawerItem(
+              close: close,
+              icon: Icons.category_outlined,
+              title: 'Favorite Category per Stall',
+              section: AdminSection.favoriteCategoryPerStall,
+            ),
+
+            const Divider(),
+
+            ListTile(
+              leading: Icon(
+                Icons.logout,
+                color: Theme.of(context).colorScheme.error,
               ),
-
-              _drawerItem(
-                icon: Icons.category_outlined,
-                title: 'Favorite Category per Stall',
-                section: AdminSection.favoriteCategoryPerStall,
-              ),
-
-              const Divider(),
-
-              ListTile(
-                leading: const Icon(Icons.logout, color: Colors.red),
-                title: const Text('Log out'),
-                onTap: widget.onSignOut,
-              ),
-            ],
-          ),
+              title: const Text('Log out'),
+              onTap: widget.onSignOut,
+            ),
+          ],
         ),
       ),
 
@@ -503,12 +530,20 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     required IconData icon,
     required String title,
     required AdminSection section,
+    required VoidCallback close,
   }) {
     return ListTile(
       selected: _section == section,
       leading: Icon(icon),
       title: Text(title),
-      onTap: () => _selectSection(section),
+      trailing:
+          section == AdminSection.approvalRequests && (_pendingCount ?? 0) > 0
+          ? StatusLabel('$_pendingCount')
+          : null,
+      onTap: () {
+        close();
+        _selectSection(section);
+      },
     );
   }
 
@@ -576,60 +611,44 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   // ============================================================
 
   Widget _buildDashboard() {
+    final theme = Theme.of(context);
     return ListView(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(16),
       children: [
-        Text(
-          'Welcome, Administrator!',
-          style: Theme.of(context).textTheme.headlineSmall,
-        ),
-
-        const SizedBox(height: 6),
-
-        const Text('Manage Food to Go and monitor its activities.'),
-
-        const SizedBox(height: 22),
-
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.people_outline),
-            title: const Text('Regular Users'),
-            subtitle: const Text(
-              'Account activity is not currently aggregated.',
+        Text('Admin workspace', style: theme.textTheme.headlineSmall),
+        const SizedBox(height: 12),
+        for (final (section, label, icon) in [
+          (
+            AdminSection.approvalRequests,
+            'Approval Requests',
+            Icons.fact_check_outlined,
+          ),
+          (AdminSection.reports, 'Reports', Icons.flag_outlined),
+          (AdminSection.concerns, 'Concerns', Icons.message_outlined),
+          (
+            AdminSection.archivedTickets,
+            'Archived Tickets',
+            Icons.archive_outlined,
+          ),
+        ])
+          Card(
+            child: ListTile(
+              leading: CircleAvatar(
+                backgroundColor: theme.colorScheme.primaryContainer,
+                foregroundColor: theme.colorScheme.onPrimaryContainer,
+                child: Icon(icon),
+              ),
+              title: Text(label),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                setState(() => _section = section);
+                _loadCurrentSection();
+              },
             ),
           ),
-        ),
-
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.store_outlined),
-            title: const Text('Food Stall / Staff'),
-            subtitle: const Text(
-              'Account activity is not currently aggregated.',
-            ),
-          ),
-        ),
-
-        const SizedBox(height: 20),
-
-        FilledButton.icon(
-          onPressed: () {
-            setState(() {
-              _section = AdminSection.approvalRequests;
-            });
-
-            _loadCurrentSection();
-          },
-          icon: const Icon(Icons.fact_check_outlined),
-          label: const Text('Manage Approval Requests'),
-        ),
       ],
     );
   }
-
-  // ============================================================
-  // APPROVAL REQUESTS
-  // ============================================================
 
   Widget _buildApprovalRequests() {
     return RefreshIndicator(
@@ -693,14 +712,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
 
-                    if (account.needsReview)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 8),
-                        child: Text(
-                          'This application needs review.',
-                          style: TextStyle(fontWeight: FontWeight.bold),
-                        ),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: StatusLabel(
+                        account.needsReview ? 'Needs review' : 'Pending',
+                        attention: account.needsReview,
                       ),
+                    ),
 
                     const SizedBox(height: 14),
 
@@ -872,7 +891,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
                     Text('Storefront: $stallName'),
 
-                    Text('Status: $status'),
+                    StatusLabel(status, attention: status == 'open'),
 
                     if (createdAt.isNotEmpty)
                       Text(

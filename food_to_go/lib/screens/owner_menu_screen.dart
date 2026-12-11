@@ -1,5 +1,7 @@
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../widgets/canteen_ui.dart';
 
 import '../models/food_item.dart';
 import '../services/app_data.dart';
@@ -27,10 +29,10 @@ class OwnerMenuScreen extends StatelessWidget {
       text: existing?.imageUrl ?? '',
     );
     final soloController = TextEditingController(
-      text: existing?.soloPrice.toString() ?? '',
+      text: existing?.soloPrice?.toString() ?? '',
     );
     final mealController = TextEditingController(
-      text: existing?.mealPrice.toString() ?? '',
+      text: existing?.mealPrice?.toString() ?? '',
     );
 
     final formKey = GlobalKey<FormState>();
@@ -40,6 +42,13 @@ class OwnerMenuScreen extends StatelessWidget {
       builder: (dialogContext) {
         var uploadingImage = false;
         var saving = false;
+        var options =
+            existing == null ||
+                existing.soloPrice != null && existing.mealPrice != null
+            ? 'Both'
+            : existing.soloPrice != null
+            ? 'Solo only'
+            : 'Meal only';
         return StatefulBuilder(
           builder: (dialogContext, setDialogState) {
             Future<void> uploadImage() async {
@@ -179,29 +188,61 @@ class OwnerMenuScreen extends StatelessWidget {
                           ),
                         ],
                         const SizedBox(height: 12),
-                        TextFormField(
-                          controller: soloController,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
+                        DropdownButtonFormField<String>(
+                          initialValue: options,
                           decoration: const InputDecoration(
-                            labelText: 'Solo price',
-                            prefixText: '₱ ',
+                            labelText: 'Sold as',
                           ),
-                          validator: _validatePrice,
+                          items: const [
+                            DropdownMenuItem(
+                              value: 'Solo only',
+                              child: Text('Solo only'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'Meal only',
+                              child: Text('Meal only'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'Both',
+                              child: Text('Both'),
+                            ),
+                          ],
+                          onChanged: saving
+                              ? null
+                              : (option) {
+                                  if (option != null) {
+                                    setDialogState(() => options = option);
+                                  }
+                                },
                         ),
-                        const SizedBox(height: 12),
-                        TextFormField(
-                          controller: mealController,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
+                        if (options != 'Meal only') ...[
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: soloController,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: const InputDecoration(
+                              labelText: 'Solo price',
+                              prefixText: '₱ ',
+                            ),
+                            validator: _validatePrice,
                           ),
-                          decoration: const InputDecoration(
-                            labelText: 'Meal price',
-                            prefixText: '₱ ',
+                        ],
+                        if (options != 'Solo only') ...[
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: mealController,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: const InputDecoration(
+                              labelText: 'Meal price',
+                              prefixText: '₱ ',
+                            ),
+                            validator: _validatePrice,
                           ),
-                          validator: _validatePrice,
-                        ),
+                        ],
                       ],
                     ),
                   ),
@@ -228,8 +269,12 @@ class OwnerMenuScreen extends StatelessWidget {
                             category: categoryController.text.trim().isEmpty
                                 ? 'Uncategorized'
                                 : categoryController.text.trim(),
-                            soloPrice: double.parse(soloController.text.trim()),
-                            mealPrice: double.parse(mealController.text.trim()),
+                            soloPrice: options == 'Meal only'
+                                ? null
+                                : double.parse(soloController.text.trim()),
+                            mealPrice: options == 'Solo only'
+                                ? null
+                                : double.parse(mealController.text.trim()),
                             isAvailable: existing?.isAvailable ?? true,
                             orderCount: existing?.orderCount ?? 0,
                           );
@@ -353,8 +398,9 @@ class OwnerMenuScreen extends StatelessWidget {
         animation: appData,
         builder: (context, _) {
           if (stall.menu.isEmpty) {
-            return const Center(
-              child: Text('No menu items yet. Add your first item.'),
+            return const PageNotice(
+              icon: Icons.restaurant_menu,
+              message: 'No menu items yet. Add your first item.',
             );
           }
 
@@ -397,21 +443,20 @@ class OwnerMenuScreen extends StatelessWidget {
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
-                                  Text(
-                                    'Solo: ₱${food.soloPrice.toStringAsFixed(2)}',
-                                  ),
-                                  Text(
-                                    'Meal: ₱${food.mealPrice.toStringAsFixed(2)}',
-                                  ),
-                                  Text(
+                                  if (food.soloPrice != null)
+                                    Text(
+                                      'Solo: ₱${food.soloPrice!.toStringAsFixed(2)}',
+                                    ),
+                                  if (food.mealPrice != null)
+                                    Text(
+                                      'Meal: ₱${food.mealPrice!.toStringAsFixed(2)}',
+                                    ),
+                                  const SizedBox(height: 6),
+                                  StatusLabel(
                                     food.isAvailable
                                         ? 'Available'
                                         : 'Unavailable',
-                                    style: TextStyle(
-                                      color: food.isAvailable
-                                          ? Colors.green
-                                          : Colors.red,
-                                    ),
+                                    attention: !food.isAvailable,
                                   ),
                                 ],
                               ),
@@ -423,24 +468,28 @@ class OwnerMenuScreen extends StatelessWidget {
                           contentPadding: EdgeInsets.zero,
                           title: const Text('Available for ordering'),
                           value: food.isAvailable,
-                          onChanged: (_) async {
-                            try {
-                              await appData.toggleAvailability(
-                                stallId,
-                                food.id,
-                              );
-                            } catch (error) {
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      'Unable to update availability: $error',
-                                    ),
-                                  ),
-                                );
-                              }
-                            }
-                          },
+                          onChanged: appData.isUpdatingAvailability(food.id)
+                              ? null
+                              : (_) async {
+                                  try {
+                                    await appData.toggleAvailability(
+                                      stallId,
+                                      food.id,
+                                    );
+                                  } catch (error) {
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            'Unable to update availability: $error',
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                  }
+                                },
                         ),
                         Row(
                           children: [
@@ -456,9 +505,9 @@ class OwnerMenuScreen extends StatelessWidget {
                             IconButton(
                               tooltip: 'Delete item',
                               onPressed: () => _deleteFood(context, food),
-                              icon: const Icon(
+                              icon: Icon(
                                 Icons.delete_outline,
-                                color: Colors.red,
+                                color: Theme.of(context).colorScheme.error,
                               ),
                             ),
                           ],

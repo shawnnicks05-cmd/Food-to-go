@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'account_type.dart';
@@ -37,6 +37,18 @@ class _AuthScreenState extends State<AuthScreen> {
   bool _creatingAccount = false;
   bool _loading = false;
   bool _obscurePassword = true;
+  bool _obscureConfirmation = true;
+  bool _requestingReset = false;
+  bool _resettingPassword = false;
+
+  String? get _authRedirect {
+    if (kIsWeb) return Uri.base.origin;
+    if (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS) {
+      return 'foodtogo://auth/callback';
+    }
+    return null;
+  }
 
   AccountType _selectedType = AccountType.regular;
   User? _user;
@@ -59,7 +71,20 @@ class _AuthScreenState extends State<AuthScreen> {
         if (_user?.id != user?.id) {
           Navigator.of(context).popUntil((route) => route.isFirst);
         }
-        setState(() => _user = user);
+        setState(() {
+          _user = user;
+          if (state.event == AuthChangeEvent.passwordRecovery) {
+            _resettingPassword = true;
+            _requestingReset = false;
+            _creatingAccount = false;
+            _passwordController.clear();
+            _confirmController.clear();
+            _error = null;
+            _success = null;
+          } else if (user == null) {
+            _resettingPassword = false;
+          }
+        });
         unawaited(_loadUserData(user));
       });
     }
@@ -120,11 +145,29 @@ class _AuthScreenState extends State<AuthScreen> {
       final auth = Supabase.instance.client.auth;
       final email = _emailController.text.trim();
 
-      if (_creatingAccount) {
+      if (_resettingPassword) {
+        await auth.updateUser(
+          UserAttributes(password: _passwordController.text),
+        );
+        if (!mounted) return;
+        _passwordController.clear();
+        _confirmController.clear();
+        setState(() => _resettingPassword = false);
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Password updated.')));
+      } else if (_requestingReset) {
+        await auth.resetPasswordForEmail(email, redirectTo: _authRedirect);
+        if (!mounted) return;
+        setState(() {
+          _requestingReset = false;
+          _success = 'If this email is registered, we’ll send a reset link.';
+        });
+      } else if (_creatingAccount) {
         final response = await auth.signUp(
           email: email,
           password: _passwordController.text,
-          emailRedirectTo: kIsWeb ? Uri.base.origin : null,
+          emailRedirectTo: _authRedirect,
           data: {
             'requested_account_type': _selectedType == AccountType.foodStall
                 ? 'foodstall'
@@ -140,8 +183,12 @@ class _AuthScreenState extends State<AuthScreen> {
           setState(() => _user = response.session!.user);
         } else {
           setState(() {
-            _success =
-                'Account request submitted. Check your email to confirm your account. Food Stall accounts require administrator approval.';
+            _success = _selectedType == AccountType.foodStall
+                ? 'Check your email to confirm your account. Then sign in to check your stall approval.'
+                : 'Check your email to confirm your account, then sign in.';
+            _creatingAccount = false;
+            _passwordController.clear();
+            _confirmController.clear();
           });
         }
       } else {
@@ -154,9 +201,17 @@ class _AuthScreenState extends State<AuthScreen> {
         setState(() => _user = response.user);
       }
     } on AuthException catch (error) {
-      if (mounted) setState(() => _error = error.message);
-    } catch (error) {
-      if (mounted) setState(() => _error = 'Unable to connect: $error');
+      if (!mounted) return;
+      setState(() {
+        _error = switch (error.code) {
+          'invalid_credentials' => 'Check your email and password.',
+          'email_not_confirmed' => 'Confirm your email before signing in.',
+          'over_email_send_rate_limit' => 'Wait a moment and try again.',
+          _ => error.message,
+        };
+      });
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not connect. Try again.');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -187,7 +242,7 @@ class _AuthScreenState extends State<AuthScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_user != null) {
+    if (_user != null && !_resettingPassword) {
       return HomeScreen(
         key: ValueKey(_user!.id),
         onRefreshApproval: _refreshApproval,
@@ -215,30 +270,48 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 
   Widget _buildAuthForm(ColorScheme colors) {
+    final needsConfirmation = _creatingAccount || _resettingPassword;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          width: 64,
-          height: 64,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: colors.primaryContainer,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Icon(Icons.restaurant, size: 32, color: colors.primary),
+        Row(
+          children: [
+            CircleAvatar(
+              radius: 24,
+              backgroundColor: colors.primaryContainer,
+              foregroundColor: colors.onPrimaryContainer,
+              child: const Icon(Icons.restaurant),
+            ),
+            const SizedBox(width: 12),
+            Flexible(
+              child: Text(
+                'Food to Go',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 24),
         Text(
-          _creatingAccount ? 'Create your account' : 'Welcome back',
+          _resettingPassword
+              ? 'Choose a new password'
+              : _requestingReset
+              ? 'Reset your password'
+              : _creatingAccount
+              ? 'Create your account'
+              : 'Welcome back',
           style: Theme.of(
             context,
           ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 8),
         Text(
-          _creatingAccount
-              ? 'Choose your account type and enter your email address.'
+          _resettingPassword
+              ? 'Enter and confirm your new password.'
+              : _requestingReset
+              ? 'Enter your email to request a reset link.'
+              : _creatingAccount
+              ? 'Choose how you’ll use Food to Go.'
               : 'Sign in using your registered email address.',
           style: TextStyle(color: colors.onSurfaceVariant),
         ),
@@ -248,7 +321,7 @@ class _AuthScreenState extends State<AuthScreen> {
             segments: const [
               ButtonSegment<AccountType>(
                 value: AccountType.regular,
-                label: Text('Regular'),
+                label: Text('Student or faculty', textAlign: TextAlign.center),
               ),
               ButtonSegment<AccountType>(
                 value: AccountType.foodStall,
@@ -265,8 +338,8 @@ class _AuthScreenState extends State<AuthScreen> {
           const SizedBox(height: 8),
           Text(
             _selectedType == AccountType.regular
-                ? 'For students and professors (USJ-R email required)'
-                : 'For food stall accounts (Gmail required)',
+                ? 'Use your USJ-R email.'
+                : 'Use Gmail. Your stall needs admin approval.',
             textAlign: TextAlign.center,
             style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13),
           ),
@@ -287,7 +360,6 @@ class _AuthScreenState extends State<AuthScreen> {
                   decoration: const InputDecoration(
                     labelText: 'Stall name',
                     prefixIcon: Icon(Icons.storefront_outlined),
-                    border: OutlineInputBorder(),
                   ),
                   validator: (value) => value == null || value.trim().isEmpty
                       ? 'Enter your stall name.'
@@ -295,78 +367,97 @@ class _AuthScreenState extends State<AuthScreen> {
                 ),
                 const SizedBox(height: 12),
               ],
-              TextFormField(
-                controller: _emailController,
-                keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.next,
-                autofillHints: const [AutofillHints.email],
-                autocorrect: false,
-                decoration: InputDecoration(
-                  labelText:
-                      _creatingAccount && _selectedType == AccountType.foodStall
-                      ? 'Gmail address'
-                      : 'Email address',
-                  hintText:
-                      _creatingAccount && _selectedType == AccountType.regular
-                      ? 'name@usjr.edu.ph'
-                      : 'example@gmail.com',
-                  prefixIcon: const Icon(Icons.email_outlined),
-                  border: const OutlineInputBorder(),
+              if (!_resettingPassword)
+                TextFormField(
+                  controller: _emailController,
+                  keyboardType: TextInputType.emailAddress,
+                  textInputAction: _requestingReset
+                      ? TextInputAction.done
+                      : TextInputAction.next,
+                  onFieldSubmitted: _requestingReset ? (_) => _submit() : null,
+                  autofillHints: const [AutofillHints.email],
+                  autocorrect: false,
+                  decoration: InputDecoration(
+                    labelText:
+                        _creatingAccount &&
+                            _selectedType == AccountType.foodStall
+                        ? 'Gmail address'
+                        : 'Email address',
+                    hintText:
+                        _creatingAccount && _selectedType == AccountType.regular
+                        ? 'name@usjr.edu.ph'
+                        : 'example@gmail.com',
+                    prefixIcon: const Icon(Icons.email_outlined),
+                  ),
+                  validator: _validateEmail,
                 ),
-                validator: _validateEmail,
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _passwordController,
-                onFieldSubmitted: _creatingAccount ? null : (_) => _submit(),
-                obscureText: _obscurePassword,
-                textInputAction: _creatingAccount
-                    ? TextInputAction.next
-                    : TextInputAction.done,
-                autofillHints: [
-                  _creatingAccount
-                      ? AutofillHints.newPassword
-                      : AutofillHints.password,
-                ],
-                decoration: InputDecoration(
-                  labelText: 'Password',
-                  prefixIcon: const Icon(Icons.lock_outline),
-                  border: const OutlineInputBorder(),
-                  suffixIcon: IconButton(
-                    tooltip: _obscurePassword
-                        ? 'Show password'
-                        : 'Hide password',
-                    onPressed: () {
-                      setState(() => _obscurePassword = !_obscurePassword);
-                    },
-                    icon: Icon(
-                      _obscurePassword
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
+              if (!_requestingReset) const SizedBox(height: 16),
+              if (!_requestingReset)
+                TextFormField(
+                  controller: _passwordController,
+                  onFieldSubmitted: needsConfirmation ? null : (_) => _submit(),
+                  obscureText: _obscurePassword,
+                  textInputAction: needsConfirmation
+                      ? TextInputAction.next
+                      : TextInputAction.done,
+                  autofillHints: [
+                    needsConfirmation
+                        ? AutofillHints.newPassword
+                        : AutofillHints.password,
+                  ],
+                  decoration: InputDecoration(
+                    labelText: _resettingPassword ? 'New password' : 'Password',
+                    helperText: needsConfirmation
+                        ? 'At least 8 characters'
+                        : null,
+                    prefixIcon: const Icon(Icons.lock_outline),
+                    suffixIcon: IconButton(
+                      tooltip: _obscurePassword
+                          ? 'Show password'
+                          : 'Hide password',
+                      onPressed: () {
+                        setState(() => _obscurePassword = !_obscurePassword);
+                      },
+                      icon: Icon(
+                        _obscurePassword
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                      ),
                     ),
                   ),
+                  validator: (value) {
+                    if (value == null || value.isEmpty) {
+                      return 'Enter your password.';
+                    }
+                    if (needsConfirmation && value.length < 8) {
+                      return 'Use at least 8 characters.';
+                    }
+                    return null;
+                  },
                 ),
-                validator: (value) {
-                  if (value == null || value.isEmpty) {
-                    return 'Enter your password.';
-                  }
-                  if (_creatingAccount && value.length < 8) {
-                    return 'Use at least 8 characters.';
-                  }
-                  return null;
-                },
-              ),
-              if (_creatingAccount) ...[
+              if (needsConfirmation) ...[
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _confirmController,
                   textInputAction: TextInputAction.done,
                   onFieldSubmitted: (_) => _submit(),
-                  obscureText: _obscurePassword,
-                  decoration: const InputDecoration(
+                  obscureText: _obscureConfirmation,
+                  decoration: InputDecoration(
                     labelText: 'Confirm password',
-                    prefixIcon: Icon(Icons.lock_reset_outlined),
-                    border: OutlineInputBorder(),
+                    prefixIcon: const Icon(Icons.lock_reset_outlined),
+                    suffixIcon: IconButton(
+                      tooltip: _obscureConfirmation
+                          ? 'Show confirmation password'
+                          : 'Hide confirmation password',
+                      onPressed: () => setState(() {
+                        _obscureConfirmation = !_obscureConfirmation;
+                      }),
+                      icon: Icon(
+                        _obscureConfirmation
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                      ),
+                    ),
                   ),
                   validator: (value) {
                     if (value != _passwordController.text) {
@@ -378,40 +469,65 @@ class _AuthScreenState extends State<AuthScreen> {
               ],
               if (_error != null) ...[
                 const SizedBox(height: 16),
-                Text(_error!, style: TextStyle(color: colors.error)),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(_error!, style: TextStyle(color: colors.error)),
+                ),
               ],
               if (_success != null) ...[
                 const SizedBox(height: 16),
-                Text(_success!),
+                Semantics(liveRegion: true, child: Text(_success!)),
               ],
               const SizedBox(height: 22),
               FilledButton(
                 onPressed: _loading ? null : _submit,
                 child: _loading
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                    ? Text(
+                        _creatingAccount ? 'Creating account…' : 'Please wait…',
                       )
-                    : Text(_creatingAccount ? 'Create Account' : 'Log in'),
+                    : Text(
+                        _resettingPassword
+                            ? 'Save password'
+                            : _requestingReset
+                            ? 'Send reset link'
+                            : _creatingAccount
+                            ? 'Create Account'
+                            : 'Log in',
+                      ),
               ),
-              TextButton(
-                onPressed: _loading
-                    ? null
-                    : () {
-                        setState(() {
-                          _creatingAccount = !_creatingAccount;
-                          _selectedType = AccountType.regular;
+              if (!_creatingAccount && !_requestingReset && !_resettingPassword)
+                TextButton(
+                  onPressed: _loading
+                      ? null
+                      : () => setState(() {
+                          _requestingReset = true;
                           _error = null;
                           _success = null;
-                        });
-                      },
-                child: Text(
-                  _creatingAccount
-                      ? 'Already have an account? Log in'
-                      : 'New here? Create an account',
+                        }),
+                  child: const Text('Forgot password?'),
                 ),
-              ),
+              if (!_resettingPassword)
+                TextButton(
+                  onPressed: _loading
+                      ? null
+                      : () {
+                          setState(() {
+                            _creatingAccount =
+                                !_requestingReset && !_creatingAccount;
+                            _requestingReset = false;
+                            _selectedType = AccountType.regular;
+                            _error = null;
+                            _success = null;
+                          });
+                        },
+                  child: Text(
+                    _requestingReset
+                        ? 'Back to log in'
+                        : _creatingAccount
+                        ? 'Already have an account? Log in'
+                        : 'New here? Create an account',
+                  ),
+                ),
             ],
           ),
         ),

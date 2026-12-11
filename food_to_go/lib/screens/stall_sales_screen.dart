@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../widgets/canteen_ui.dart';
 
 import '../models/food_stall.dart';
 import '../services/app_data.dart';
@@ -46,11 +48,10 @@ class _StallSalesScreenState extends State<StallSalesScreen> {
         }
         final sales = snapshot.data;
         if (sales == null) {
-          return Center(
-            child: TextButton(
-              onPressed: _refresh,
-              child: const Text('Unable to load sales. Try again'),
-            ),
+          return PageNotice(
+            icon: Icons.receipt_long_outlined,
+            message: 'Could not load sales.',
+            onRetry: _refresh,
           );
         }
 
@@ -66,9 +67,14 @@ class _StallSalesScreenState extends State<StallSalesScreen> {
               title: const Text('Completed orders'),
               trailing: Text('${sales['orders']}'),
             ),
-            ListTile(
-              title: const Text('Sales total'),
-              trailing: Text('₱${(sales['total'] as num).toStringAsFixed(2)}'),
+            Card(
+              color: Theme.of(context).colorScheme.primaryContainer,
+              child: ListTile(
+                title: const Text('Sales total'),
+                trailing: Text(
+                  '₱${(sales['total'] as num).toStringAsFixed(2)}',
+                ),
+              ),
             ),
             const Divider(),
             const ListTile(title: Text('Most ordered items')),

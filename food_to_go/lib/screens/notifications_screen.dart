@@ -1,6 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../widgets/canteen_ui.dart';
 
 import '../services/app_data.dart';
 import '../models/pickup_order.dart';
@@ -12,10 +14,12 @@ class NotificationButton extends StatefulWidget {
     super.key,
     required this.appData,
     this.inDrawer = false,
+    this.closeNavigation,
   });
 
   final AppData appData;
   final bool inDrawer;
+  final VoidCallback? closeNavigation;
 
   @override
   State<NotificationButton> createState() => _NotificationButtonState();
@@ -69,7 +73,7 @@ class _NotificationButtonState extends State<NotificationButton> {
     _open = true;
     final navigator = Navigator.of(context);
     final appData = widget.appData;
-    if (widget.inDrawer) navigator.pop();
+    widget.closeNavigation?.call();
     await navigator.push<void>(
       MaterialPageRoute(builder: (_) => NotificationsScreen(appData: appData)),
     );
@@ -183,16 +187,18 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError) {
-            return Center(
-              child: TextButton(
-                onPressed: _reload,
-                child: const Text('Unable to load notifications. Try again'),
-              ),
+            return PageNotice(
+              icon: Icons.notifications_off_outlined,
+              message: 'Could not load notifications.',
+              onRetry: _reload,
             );
           }
           final (products, readyOrders) = snapshot.data!;
           if (products.isEmpty && readyOrders.isEmpty) {
-            return const Center(child: Text('No notifications yet.'));
+            return const PageNotice(
+              icon: Icons.notifications_none,
+              message: 'No notifications yet.',
+            );
           }
           return ListView(
             padding: const EdgeInsets.all(16),
@@ -202,15 +208,16 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   child: ListTile(
                     leading: const Icon(Icons.takeout_dining_outlined),
                     title: const Text('Ready for pickup'),
-                    subtitle: Text(
-                      '${order.stallName} · #${order.id.substring(0, 8)}',
-                    ),
+                    subtitle: Text('${order.stallName} · #${order.code}'),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () async {
                       await Navigator.push<void>(
                         context,
                         MaterialPageRoute(
-                          builder: (_) => OrdersScreen(appData: widget.appData),
+                          builder: (_) => OrdersScreen(
+                            appData: widget.appData,
+                            focusOrder: order,
+                          ),
                         ),
                       );
                       if (mounted) _reload();
@@ -230,7 +237,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       (product['food_stalls'] as Map?)?['name'] as String? ??
                           'Food Stall',
                     ),
-                    trailing: const Icon(Icons.chevron_right),
+                    trailing: product['seen'] == true
+                        ? const Icon(Icons.chevron_right)
+                        : const StatusLabel('New'),
                     onTap: _opening ? null : () => _openProduct(product),
                   ),
                 ),

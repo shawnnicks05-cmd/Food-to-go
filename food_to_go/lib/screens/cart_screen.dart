@@ -1,4 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../widgets/canteen_ui.dart';
+import '../services/cart_service.dart';
 
 import '../services/app_data.dart';
 import '../widgets/food_image.dart';
@@ -34,6 +37,7 @@ class CartScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('My Cart')),
       body: AnimatedBuilder(
@@ -42,19 +46,9 @@ class CartScreen extends StatelessWidget {
           final cart = appData.cart;
 
           if (cart.items.isEmpty) {
-            return const Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.shopping_cart_outlined,
-                    size: 70,
-                    color: Colors.grey,
-                  ),
-                  SizedBox(height: 12),
-                  Text('Your cart is empty.'),
-                ],
-              ),
+            return const PageNotice(
+              icon: Icons.shopping_cart_outlined,
+              message: 'Your cart is empty.',
             );
           }
 
@@ -101,10 +95,14 @@ class CartScreen extends StatelessWidget {
                   },
                 ),
               ),
-              SafeArea(
-                top: false,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerLow,
+                  border: Border(top: BorderSide(color: colors.outlineVariant)),
+                ),
+                child: SafeArea(
+                  top: false,
+                  minimum: const EdgeInsets.all(16),
                   child: Column(
                     children: [
                       Row(
@@ -112,7 +110,7 @@ class CartScreen extends StatelessWidget {
                         children: [
                           const Flexible(
                             child: Text(
-                              'Total Amount',
+                              'Total',
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
                                 fontSize: 18,
@@ -141,7 +139,7 @@ class CartScreen extends StatelessWidget {
                             ),
                           ),
                           icon: const Icon(Icons.edit_outlined),
-                          label: const Text('Edit quantities'),
+                          label: const Text('Edit items'),
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -173,7 +171,7 @@ class _CartQuantitiesScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final cart = appData.cart;
     return Scaffold(
-      appBar: AppBar(title: const Text('Edit quantities')),
+      appBar: AppBar(title: const Text('Edit items')),
       body: ListenableBuilder(
         listenable: cart,
         builder: (context, _) {
@@ -213,7 +211,8 @@ class _CartQuantitiesScreen extends StatelessWidget {
                           Text('${item.quantity}'),
                           IconButton(
                             tooltip: 'Increase quantity',
-                            onPressed: item.quantity >= 99
+                            onPressed:
+                                item.quantity >= CartService.maxItemQuantity
                                 ? null
                                 : () => cart.updateQuantity(
                                     index,

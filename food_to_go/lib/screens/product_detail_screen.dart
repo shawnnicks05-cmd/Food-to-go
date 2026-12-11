@@ -1,9 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/cart_item.dart';
 import '../models/food_item.dart';
 import '../models/food_stall.dart';
 import '../services/app_data.dart';
+import '../services/cart_service.dart';
 import '../widgets/food_image.dart';
 
 class ProductDetailScreen extends StatefulWidget {
@@ -23,17 +24,28 @@ class ProductDetailScreen extends StatefulWidget {
 }
 
 class _ProductDetailScreenState extends State<ProductDetailScreen> {
-  PurchaseType _selectedType = PurchaseType.solo;
+  late PurchaseType _selectedType = widget.food.soloPrice == null
+      ? PurchaseType.meal
+      : PurchaseType.solo;
   int _quantity = 1;
 
   double get _price => _selectedType == PurchaseType.meal
-      ? widget.food.mealPrice
-      : widget.food.soloPrice;
+      ? widget.food.mealPrice!
+      : widget.food.soloPrice!;
 
   void _addToCart() {
     if (!widget.food.isAvailable || !widget.stall.acceptsOrders) return;
 
-    widget.appData.cart.addItem(widget.food, _selectedType, _quantity);
+    final added = widget.appData.cart.addItem(
+      widget.food,
+      _selectedType,
+      _quantity,
+    );
+    final message = switch (added) {
+      0 => 'Your cart already has the maximum quantity for this option.',
+      _ when added < _quantity => 'Added $added to reach the cart limit.',
+      _ => '${widget.food.name} added to cart.',
+    };
 
     final width = MediaQuery.sizeOf(context).width;
     ScaffoldMessenger.of(context)
@@ -41,7 +53,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       ..removeCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text('${widget.food.name} added to cart.'),
+          content: Text(message),
           behavior: SnackBarBehavior.floating,
           width: width > 460 ? 440 : width - 24,
           duration: const Duration(seconds: 2),
@@ -49,7 +61,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         ),
       );
 
-    Navigator.pop(context);
+    if (added > 0) Navigator.pop(context);
   }
 
   Future<void> _toggleFavorite() async {
@@ -82,7 +94,9 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 onPressed: _toggleFavorite,
                 icon: Icon(
                   favorite ? Icons.favorite : Icons.favorite_border,
-                  color: favorite ? Colors.red : null,
+                  color: favorite
+                      ? Theme.of(context).colorScheme.primary
+                      : null,
                 ),
               );
             },
@@ -108,21 +122,24 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 10),
-          _PurchaseOption(
-            title: 'Solo',
-            description: 'Food item only',
-            price: food.soloPrice,
-            selected: _selectedType == PurchaseType.solo,
-            onTap: () => setState(() => _selectedType = PurchaseType.solo),
-          ),
-          const SizedBox(height: 10),
-          _PurchaseOption(
-            title: 'Meal',
-            description: 'Food item with meal add-ons',
-            price: food.mealPrice,
-            selected: _selectedType == PurchaseType.meal,
-            onTap: () => setState(() => _selectedType = PurchaseType.meal),
-          ),
+          if (food.soloPrice != null)
+            _PurchaseOption(
+              title: 'Solo',
+              description: 'Food item only',
+              price: food.soloPrice!,
+              selected: _selectedType == PurchaseType.solo,
+              onTap: () => setState(() => _selectedType = PurchaseType.solo),
+            ),
+          if (food.soloPrice != null && food.mealPrice != null)
+            const SizedBox(height: 10),
+          if (food.mealPrice != null)
+            _PurchaseOption(
+              title: 'Meal',
+              description: 'Food item with meal add-ons',
+              price: food.mealPrice!,
+              selected: _selectedType == PurchaseType.meal,
+              onTap: () => setState(() => _selectedType = PurchaseType.meal),
+            ),
           const SizedBox(height: 24),
           const Text(
             'Quantity',
@@ -147,7 +164,9 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 ),
               ),
               IconButton.filledTonal(
-                onPressed: () => setState(() => _quantity++),
+                onPressed: _quantity >= CartService.maxItemQuantity
+                    ? null
+                    : () => setState(() => _quantity++),
                 icon: const Icon(Icons.add),
               ),
             ],
@@ -178,9 +197,9 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           ),
           if (!food.isAvailable) ...[
             const SizedBox(height: 14),
-            const Text(
+            Text(
               'This item is currently unavailable.',
-              style: TextStyle(color: Colors.red),
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           ],
         ],

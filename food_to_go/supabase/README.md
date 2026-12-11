@@ -7,26 +7,28 @@
    the app still reports a missing table after the script
    completes, run `NOTIFY pgrst, 'reload schema';` in the SQL Editor and wait
    briefly for the API schema cache to refresh.
-2. Add at least one stall directly in Supabase Table Editor. Admins can then
-   approve accounts and choose an unassigned storefront in the app. Each
-   storefront can have one owner account. If existing accounts share a
-   storefront, editing is blocked until an administrator reassigns the extra
-   accounts from the approval dashboard. Create additional storefronts as
-   needed. Food Stall accounts can add
-   menu items from their dashboard.
+2. After the upgrades in step 4, stall owners enter their stall name when
+   signing up. Admins review and approve the request in the app. Each storefront
+   can have one owner account. Approved stall owners can add menu items from
+   their dashboard.
 3. Configure the `allow_usjr_email` auth hook with
    `allow_usjr_email.sql` if the project uses that hook.
 4. Run `upgrade_admin_and_student.sql` in the same SQL Editor after
    `schema.sql`. It installs the approval, favorite analytics, feedback,
-   and notification changes. If your project already has the Food to Go
-   pickup-order schema, run only the upgrade for this release. The upgrade can
-   be rerun. Then run `upgrade_stall_signup.sql` to enable named stall
+   and notification changes. On an existing project, run only the upgrades
+   that are still missing, in the order listed here. Then run
+   `upgrade_stall_signup.sql` to enable named stall
    requests and one-click approval. If the earlier upgrade is already installed,
    only the stall signup upgrade is needed for that change. Apply
    `upgrade_mobile_features.sql` after the signup upgrade for the current
    mobile build. Then apply `upgrade_feedback_and_stall_photos.sql` to enable
    private submission history, ticket archiving and deletion, and storefront photos. It adds declined requests, stall hours, pickup estimates,
    reorder support, and daily sales. Existing accounts, orders, and menus are retained.
+   Finally apply `upgrade_purchase_options.sql` for Solo-only and Meal-only
+   menu items and exact stall matching in pickup alerts.
+   Apply `upgrade_live_stall_orders.sql` for live stall dashboard counts.
+   The migration adds owner-only read access to order status rows and enables
+   Supabase Realtime for that table. The app can also refresh counts by polling.
 5. Create an account in Supabase Authentication, then edit the email in
    `add_admin.sql` and run that file separately. Use a dedicated account for
    administration. Sign out and back in after changing the role.
@@ -55,6 +57,10 @@ In Supabase Authentication URL Configuration, set the Site URL to the
 deployed Netlify URL and add that site's redirect URL, for example
 `https://YOUR-SITE.netlify.app/**`, to the allowed Redirect URLs. Web signups
 now send confirmation links back to the current site instead of localhost.
+For Android and iOS confirmation and password recovery, add
+`foodtogo://auth/callback` to the same allowed Redirect URLs. Open recovery
+links on the app or browser that requested them so Supabase can verify the
+original request.
 
 The app loads catalog data and stores favorites, likes, and orders in
 Supabase. The cart remains a temporary in-memory draft until checkout. Order

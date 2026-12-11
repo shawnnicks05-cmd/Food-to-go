@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../widgets/canteen_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/app_data.dart';
@@ -91,21 +93,7 @@ class _ReportsConcernsScreenState extends State<ReportsConcernsScreen> {
     final stalls = widget.appData.stalls;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Reports & Concerns'),
-        actions: [
-          IconButton(
-            tooltip: 'My submissions',
-            icon: const Icon(Icons.history),
-            onPressed: () => Navigator.push<void>(
-              context,
-              MaterialPageRoute(
-                builder: (_) => _MyFeedbackScreen(appData: widget.appData),
-              ),
-            ),
-          ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('Reports & Concerns')),
       body: ListView(
         padding: const EdgeInsets.all(18),
         children: [
@@ -117,6 +105,19 @@ class _ReportsConcernsScreenState extends State<ReportsConcernsScreen> {
           const Text(
             'Send feedback or let the Food to Go team '
             'know about a problem.',
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              icon: const Icon(Icons.history),
+              label: const Text('My submissions'),
+              onPressed: () => Navigator.push<void>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => _MyFeedbackScreen(appData: widget.appData),
+                ),
+              ),
+            ),
           ),
           const SizedBox(height: 20),
 
@@ -148,7 +149,6 @@ class _ReportsConcernsScreenState extends State<ReportsConcernsScreen> {
             isExpanded: true,
             decoration: const InputDecoration(
               labelText: 'Related food stall (optional)',
-              border: OutlineInputBorder(),
             ),
             items: [
               const DropdownMenuItem<String>(
@@ -178,7 +178,6 @@ class _ReportsConcernsScreenState extends State<ReportsConcernsScreen> {
             decoration: const InputDecoration(
               labelText: 'Subject',
               hintText: 'Enter your subject',
-              border: OutlineInputBorder(),
             ),
           ),
 
@@ -193,7 +192,6 @@ class _ReportsConcernsScreenState extends State<ReportsConcernsScreen> {
               labelText: 'Description',
               hintText: 'Explain your report or concern...',
               alignLabelWithHint: true,
-              border: OutlineInputBorder(),
             ),
           ),
 
@@ -284,16 +282,16 @@ class _MyFeedbackScreenState extends State<_MyFeedbackScreen> {
         }
         final entries = snapshot.data;
         if (entries == null) {
-          return Center(
-            child: TextButton(
-              onPressed: _refresh,
-              child: const Text('Could not load submissions. Try again.'),
-            ),
+          return PageNotice(
+            icon: Icons.inbox_outlined,
+            message: 'Could not load submissions.',
+            onRetry: _refresh,
           );
         }
         if (entries.isEmpty) {
-          return const Center(
-            child: Text('No reports or concerns submitted yet.'),
+          return const PageNotice(
+            icon: Icons.inbox_outlined,
+            message: 'No reports or concerns submitted yet.',
           );
         }
         return ListView(
@@ -303,8 +301,17 @@ class _MyFeedbackScreenState extends State<_MyFeedbackScreen> {
               Card(
                 child: ListTile(
                   title: Text(entry['subject'] as String),
-                  subtitle: Text(
-                    '${entry['kind']} · ${entry['status']}\n${entry['description']}',
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${entry['kind']}'),
+                      Text('${entry['description']}'),
+                      const SizedBox(height: 6),
+                      StatusLabel(
+                        '${entry['status']}',
+                        attention: entry['status'] == 'open',
+                      ),
+                    ],
                   ),
                 ),
               ),

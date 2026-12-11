@@ -29,6 +29,8 @@ class AppData extends ChangeNotifier {
   final Set<String> _likedStalls = {};
 
   final Set<(String, String)> _pendingLikes = {};
+  final Set<(String, String)> _pendingFavorites = {};
+  final Set<String> _updatingAvailability = {};
   int _loadGeneration = 0;
   String? _userId;
   String? _storefrontId;
@@ -36,6 +38,11 @@ class AppData extends ChangeNotifier {
   String? _loadError;
   bool _isLoading = false;
   bool _hasLoaded = false;
+  final Set<String> _preferenceErrors = {};
+  final Set<String> _loadingPreferences = {};
+  bool get preferencesFailed => _preferenceErrors.isNotEmpty;
+  List<FoodStall> get favoriteStalls =>
+      _stalls.where((stall) => hasLiked(stall.id)).toList(growable: false);
 
   List<FoodStall> get stalls => List.unmodifiable(_stalls);
   List<FoodStall> get availableStalls => stalls;
@@ -99,8 +106,12 @@ class AppData extends ChangeNotifier {
       cart.clearCart();
     }
 
-    _favoriteIds.clear();
-    _likedStalls.clear();
+    if (accountChanged) {
+      _favoriteIds.clear();
+      _likedStalls.clear();
+    }
+    _preferenceErrors.clear();
+    _loadingPreferences.clear();
     _loadError = null;
 
     if (userId == null) {
@@ -111,24 +122,30 @@ class AppData extends ChangeNotifier {
 
     _isLoading = true;
     notifyListeners();
+    unawaited(retryPreferences());
 
     try {
       final results = await Future.wait<dynamic>([
-        _client.from('food_stalls').select().order('name'),
-        _client.from('food_items').select().order('name'),
-        _client.from('favorites').select('food_item_id').eq('user_id', userId),
-        _client.from('stall_likes').select('stall_id').eq('user_id', userId),
+        _readStartup(
+          'food_stalls',
+          _client.from('food_stalls').select().order('name'),
+        ),
+        _readStartup(
+          'food_items',
+          _client.from('food_items').select().order('name'),
+        ),
         if (storefrontId != null)
-          _client.rpc<bool>(
+          _readStartup(
             'can_manage_storefront',
-            params: {'p_stall_id': storefrontId},
+            _client.rpc<bool>(
+              'can_manage_storefront',
+              params: {'p_stall_id': storefrontId},
+            ),
           ),
-      ]).timeout(_loadTimeout);
+      ], eagerError: true);
 
       final stallRows = results[0] as List<Map<String, dynamic>>;
       final foodRows = results[1] as List<Map<String, dynamic>>;
-      final favoriteRows = results[2] as List<Map<String, dynamic>>;
-      final likeRows = results[3] as List<Map<String, dynamic>>;
 
       if (_loadGeneration != generation) return;
 
@@ -147,41 +164,17 @@ class AppData extends ChangeNotifier {
           ),
         );
 
-      _favoriteIds.addAll(
-        favoriteRows.map((row) => row['food_item_id'] as String),
-      );
-
-      _likedStalls.addAll(likeRows.map((row) => row['stall_id'] as String));
-
-      _canManageStorefront = storefrontId != null && results[4] == true;
+      _canManageStorefront = storefrontId != null && results[2] == true;
 
       _hasLoaded = true;
-    } on TimeoutException {
-      if (_loadGeneration == generation) {
-        _loadError =
-            'Supabase did not respond within 20 seconds. Check your internet '
-            'connection, Supabase project status, and database policies, then retry.';
-      }
-    } on PostgrestException catch (error) {
-      if (_loadGeneration == generation && error.code == 'PGRST205') {
-        _loadError =
-            'A required Supabase table is missing from the API schema. Run '
-            'food_to_go/supabase/schema.sql in the Supabase SQL Editor. If the '
-            'table already exists, run: NOTIFY pgrst, \'reload schema\';';
-      } else if (_loadGeneration == generation) {
-        final message = error.message.toLowerCase();
-
-        _loadError =
-            message.contains('permission denied') &&
-                message.contains('favorites')
-            ? 'Supabase denied access to your favorites table. Run '
-                  'GRANT SELECT, INSERT, DELETE ON public.favorites TO authenticated; '
-                  'in the Supabase SQL Editor, then tap Try again.'
-            : 'Supabase data request failed: ${error.message}';
-      }
     } catch (error) {
+      debugPrint(
+        'Food to Go startup (catalog or storefront permissions): $error',
+      );
       if (_loadGeneration == generation) {
-        _loadError = 'Supabase data request failed: $error';
+        _loadError = error is TimeoutException
+            ? 'The menu is taking too long to load. Check your connection and try again.'
+            : 'Could not load the menu or verify your storefront. Try again.';
       }
     } finally {
       if (_loadGeneration == generation) {
@@ -189,6 +182,53 @@ class AppData extends ChangeNotifier {
         notifyListeners();
       }
     }
+  }
+
+  Future<T> _readStartup<T>(String source, Future<T> request) async {
+    try {
+      return await request.timeout(_loadTimeout);
+    } catch (error) {
+      debugPrint('Food to Go startup ($source): $error');
+      rethrow;
+    }
+  }
+
+  Future<void> retryPreferences() async {
+    final client = _client;
+    final userId = _userId;
+    if (client == null || userId == null) return;
+    final generation = _loadGeneration;
+    final failedTables = Set.of(_preferenceErrors);
+
+    Future<void> load(String table, String column, Set<String> ids) async {
+      if (failedTables.isNotEmpty && !failedTables.contains(table)) return;
+      if (!_loadingPreferences.add(table)) return;
+      try {
+        final rows = await client
+            .from(table)
+            .select(column)
+            .eq('user_id', userId)
+            .timeout(_loadTimeout);
+        if (_loadGeneration != generation) return;
+        ids
+          ..clear()
+          ..addAll(rows.map((row) => row[column] as String));
+        _preferenceErrors.remove(table);
+      } catch (error) {
+        debugPrint('Food to Go $table: $error');
+        if (_loadGeneration == generation) _preferenceErrors.add(table);
+      } finally {
+        if (_loadGeneration == generation) {
+          _loadingPreferences.remove(table);
+          notifyListeners();
+        }
+      }
+    }
+
+    await Future.wait([
+      load('favorites', 'food_item_id', _favoriteIds),
+      load('stall_likes', 'stall_id', _likedStalls),
+    ]);
   }
 
   Future<void> retryLoad() async {
@@ -200,7 +240,9 @@ class AppData extends ChangeNotifier {
   }
 
   Future<List<PendingStallAccount>> loadPendingStallAccounts() async {
-    final response = await _requireClient().rpc('list_storefront_requests');
+    final response = await _requireClient().rpc(
+      'list_named_storefront_requests',
+    );
 
     if (response is! List) {
       throw const FormatException(
@@ -386,27 +428,39 @@ class AppData extends ChangeNotifier {
   }
 
   Future<void> toggleFavorite(String foodId) async {
+    if (_loadingPreferences.contains('favorites') ||
+        _preferenceErrors.contains('favorites')) {
+      throw StateError(
+        'Food favorites are still loading. If needed, retry from Home.',
+      );
+    }
     final client = _requireClient();
     final userId = _requireUser();
-
-    if (_favoriteIds.contains(foodId)) {
-      await client
-          .from('favorites')
-          .delete()
-          .eq('user_id', userId)
-          .eq('food_item_id', foodId);
-
-      _favoriteIds.remove(foodId);
-    } else {
-      await client.from('favorites').insert({
-        'user_id': userId,
-        'food_item_id': foodId,
-      });
-
-      _favoriteIds.add(foodId);
+    final operation = (userId, foodId);
+    if (!_pendingFavorites.add(operation)) return;
+    final generation = _loadGeneration;
+    try {
+      if (isFavorite(foodId)) {
+        await client
+            .from('favorites')
+            .delete()
+            .eq('user_id', userId)
+            .eq('food_item_id', foodId);
+        if (_loadGeneration == generation) _favoriteIds.remove(foodId);
+      } else {
+        await client
+            .from('favorites')
+            .upsert(
+              {'user_id': userId, 'food_item_id': foodId},
+              onConflict: 'user_id,food_item_id',
+              ignoreDuplicates: true,
+            );
+        if (_loadGeneration == generation) _favoriteIds.add(foodId);
+      }
+      if (_loadGeneration == generation) notifyListeners();
+    } finally {
+      _pendingFavorites.remove(operation);
     }
-
-    notifyListeners();
   }
 
   bool isUpdatingLike(String stallId) {
@@ -416,6 +470,12 @@ class AppData extends ChangeNotifier {
   }
 
   Future<void> toggleStallLike(String stallId) async {
+    if (_loadingPreferences.contains('stall_likes') ||
+        _preferenceErrors.contains('stall_likes')) {
+      throw StateError(
+        'Saved stalls are still loading. If needed, retry from Home.',
+      );
+    }
     final client = _requireClient();
     final userId = _requireUser();
     final stall = getStall(stallId);
@@ -695,31 +755,37 @@ class AppData extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool isUpdatingAvailability(String foodId) =>
+      _updatingAvailability.contains(foodId);
+
   Future<void> toggleAvailability(String stallId, String foodId) async {
     final client = _requireClient();
     final stall = getStall(stallId);
-    final food = getFood(foodId);
+    final food = stall?.menu.where((item) => item.id == foodId).firstOrNull;
 
-    if (stall == null || food == null) {
+    if (food == null) {
       throw StateError('The menu item could not be found.');
     }
-
-    final row = await client
-        .from('food_items')
-        .update({'is_available': !food.isAvailable})
-        .eq('id', foodId)
-        .eq('stall_id', stallId)
-        .select()
-        .maybeSingle();
-
-    if (row == null) {
-      throw StateError('The menu item availability could not be updated.');
-    }
-
-    final index = stall.menu.indexWhere((item) => item.id == foodId);
-
-    stall.menu[index] = FoodItem.fromMap(row);
+    if (!_updatingAvailability.add(foodId)) return;
+    final generation = _loadGeneration;
     notifyListeners();
+    try {
+      final row = await client
+          .from('food_items')
+          .update({'is_available': !food.isAvailable})
+          .eq('id', foodId)
+          .eq('stall_id', stallId)
+          .select('is_available')
+          .single()
+          .timeout(_loadTimeout);
+      final current = getFood(foodId);
+      if (_loadGeneration == generation && current != null) {
+        current.isAvailable = row['is_available'] as bool;
+      }
+    } finally {
+      _updatingAvailability.remove(foodId);
+      if (_loadGeneration == generation) notifyListeners();
+    }
   }
 
   // ============================================================
@@ -790,6 +856,18 @@ class AppData extends ChangeNotifier {
         .timeout(_loadTimeout);
   }
 
+  Future<void> setStallPaused(FoodStall stall, bool paused) async {
+    final row = await _requireClient()
+        .from('food_stalls')
+        .update({'orders_paused': paused})
+        .eq('id', stall.id)
+        .select('orders_paused')
+        .single()
+        .timeout(_loadTimeout);
+    stall.ordersPaused = row['orders_paused'] == true;
+    notifyListeners();
+  }
+
   Future<Map<String, dynamic>> loadDailySales(String stallId) async =>
       await _requireClient()
           .rpc<Map<String, dynamic>>(
@@ -840,6 +918,7 @@ class AppData extends ChangeNotifier {
       final newPrice = type == PurchaseType.meal
           ? food.mealPrice
           : food.soloPrice;
+      if (newPrice == null) continue;
       final oldSubtotal = item['subtotal'] as num;
       pricesChanged |=
           (newPrice * quantity * 100).round() != (oldSubtotal * 100).round();
@@ -849,11 +928,51 @@ class AppData extends ChangeNotifier {
     return (added: added, pricesChanged: pricesChanged);
   }
 
-  Future<List<PickupOrder>> loadReadyOrders() async {
-    if (_client == null) return [];
-    final orders = await loadPickupOrders();
-    return orders.where((order) => order.status == 'ready').toList();
+  VoidCallback? watchStallOrders(
+    String stallId, {
+    required VoidCallback onChange,
+    required void Function(bool connected) onConnection,
+  }) {
+    final client = _client;
+    if (client == null || !canManageStorefront(stallId)) return null;
+    final channel = client
+        .channel('stall-orders:$stallId')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'stall_orders',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'stall_id',
+            value: stallId,
+          ),
+          callback: (_) => onChange(),
+        )
+        .subscribe((status, _) {
+          onConnection(status == RealtimeSubscribeStatus.subscribed);
+        });
+    return () {
+      unawaited(client.removeChannel(channel));
+    };
   }
+
+  Future<List<PickupOrder>> loadActiveOrders({String? stallId}) async {
+    final client = _client;
+    if (client == null) return [];
+    final rows = await client
+        .rpc<List<dynamic>>(
+          'list_pickup_orders',
+          params: {'p_stall_id': stallId},
+        )
+        .inFilter('status', ['placed', 'preparing', 'ready'])
+        .timeout(_loadTimeout);
+    return rows.cast<Map<String, dynamic>>().map(PickupOrder.fromMap).toList();
+  }
+
+  Future<List<PickupOrder>> loadReadyOrders() async =>
+      (await loadActiveOrders())
+          .where((order) => order.status == 'ready')
+          .toList();
 
   Future<List<PickupOrder>> loadPickupOrders({String? stallId}) async {
     final rows = await _requireClient()
@@ -983,6 +1102,7 @@ class PlacedOrder {
   });
 
   final String id;
+  String get code => pickupCode(id);
   final double total;
   final int itemCount;
 }

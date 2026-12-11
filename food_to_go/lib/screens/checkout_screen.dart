@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../services/app_data.dart';
 import 'orders_screen.dart';
@@ -58,86 +58,92 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Widget build(BuildContext context) {
     final cart = widget.appData.cart;
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Checkout')),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          Text(
-            'Order Summary',
-            style: Theme.of(
-              context,
-            ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 12),
-          ...cart.items.map(
-            (item) => ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(item.food.name),
-              subtitle: Text('${item.purchaseLabel} × ${item.quantity}'),
-              trailing: Text('₱${item.subtotal.toStringAsFixed(2)}'),
-            ),
-          ),
-          const Divider(),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text(
-              'Total',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-            trailing: Text(
-              '₱${cart.totalPrice.toStringAsFixed(2)}',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-            ),
-          ),
-          const SizedBox(height: 24),
-          Text(
-            'Payment Method',
-            style: Theme.of(
-              context,
-            ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 10),
-          RadioGroup<String>(
-            groupValue: _paymentMethod,
-            onChanged: (value) {
-              if (value != null) setState(() => _paymentMethod = value);
-            },
-            child: Column(
-              children: [
-                RadioListTile<String>(
-                  enabled: !_placingOrder,
-                  value: 'Cash on Pickup',
-                  title: const Text('Cash on Pickup'),
-                ),
-                RadioListTile<String>(
-                  enabled: !_placingOrder,
-                  value: 'Pay at Stall',
-                  title: const Text('Pay at Stall'),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
-          if (_error != null) ...[
+    return PopScope(
+      canPop: !_placingOrder,
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Checkout')),
+        body: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
             Text(
-              _error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+              'Order Summary',
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 12),
+            ...cart.items.map(
+              (item) => ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(item.food.name),
+                subtitle: Text('${item.purchaseLabel} × ${item.quantity}'),
+                trailing: Text('₱${item.subtotal.toStringAsFixed(2)}'),
+              ),
+            ),
+            const Divider(),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'Total',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              trailing: Text(
+                '₱${cart.totalPrice.toStringAsFixed(2)}',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 18,
+                ),
+              ),
+            ),
+            const SizedBox(height: 24),
+            Text(
+              'Payment Method',
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 10),
+            RadioGroup<String>(
+              groupValue: _paymentMethod,
+              onChanged: (value) {
+                if (value != null) setState(() => _paymentMethod = value);
+              },
+              child: Column(
+                children: [
+                  RadioListTile<String>(
+                    enabled: !_placingOrder,
+                    value: 'Cash on Pickup',
+                    title: const Text('Cash on Pickup'),
+                  ),
+                  RadioListTile<String>(
+                    enabled: !_placingOrder,
+                    value: 'Pay at Stall',
+                    title: const Text('Pay at Stall'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+            if (_error != null) ...[
+              Text(
+                _error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+              const SizedBox(height: 12),
+            ],
+            FilledButton(
+              onPressed: _placingOrder ? null : _placeOrder,
+              child: _placingOrder
+                  ? const CircularProgressIndicator()
+                  : const Text('Place Order'),
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              'Pay when you pick up your order.',
+              textAlign: TextAlign.center,
+            ),
           ],
-          FilledButton(
-            onPressed: _placingOrder ? null : _placeOrder,
-            child: _placingOrder
-                ? const CircularProgressIndicator()
-                : const Text('Place Order'),
-          ),
-          const SizedBox(height: 10),
-          const Text(
-            'No real payment will be collected.',
-            textAlign: TextAlign.center,
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -206,7 +212,19 @@ class _OrderConfirmationScreenState extends State<_OrderConfirmationScreen> {
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 18),
-              Text('Order #${widget.order.id.substring(0, 8)}'),
+              Card(
+                color: Theme.of(context).colorScheme.primaryContainer,
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Text(
+                    'Order #${widget.order.code}',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onPrimaryContainer,
+                    ),
+                  ),
+                ),
+              ),
               Text('Items: ${widget.order.itemCount}'),
               Text('Payment: ${widget.paymentMethod}'),
               Text('Total: ₱${widget.order.total.toStringAsFixed(2)}'),
