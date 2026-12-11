@@ -128,6 +128,13 @@ void main() {
     await tap(find.byTooltip('Cart'));
 
     expect(find.text('₱195.00'), findsOneWidget);
+    expect(find.byTooltip('Increase quantity'), findsNothing);
+    await tap(find.text('Edit quantities'));
+    await tap(find.byTooltip('Increase quantity').first);
+    expect(appData.cart.totalItems, 4);
+    await tap(find.byTooltip('Decrease quantity').first);
+    await tap(find.text('Done'));
+    expect(find.text('₱195.00'), findsOneWidget);
     await tap(find.text('Proceed to Checkout'));
     await tester.scrollUntilVisible(find.text('Pay at Stall'), 120);
     await tap(find.text('Pay at Stall'));
@@ -144,7 +151,11 @@ void main() {
     ]);
     expect(appData.placedItems.map((item) => item.quantity), [2, 1]);
 
-    await tap(find.text('Track order'));
-    expect(find.text('My Orders'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    expect(find.text('Order #12345678'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('Order #12345678'), findsNothing);
+    expect(find.text('Best Sellers'), findsOneWidget);
   });
 }

@@ -44,6 +44,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _pickingAvatar = false;
   bool _savingPersonal = false;
   bool _savingStall = false;
+  bool _pickingStallImage = false;
+  Uint8List? _stallImageBytes;
+  String? _stallImageName;
 
   bool get _hasStallProfile => widget.stall != null;
 
@@ -165,6 +168,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return null;
   }
 
+  Future<void> _chooseStallImage() async {
+    setState(() => _pickingStallImage = true);
+    try {
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp', 'gif'],
+      );
+      if (files.isEmpty || !mounted) return;
+      final file = files.single;
+      final size = await file.length();
+      if (size == null || size == 0 || size > 5 * 1024 * 1024) {
+        throw const FormatException('Choose an image between 1 byte and 5 MB.');
+      }
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+      setState(() {
+        _stallImageBytes = bytes;
+        _stallImageName = file.name;
+      });
+    } catch (error) {
+      if (mounted) _showMessage('Could not select a storefront photo: $error');
+    } finally {
+      if (mounted) setState(() => _pickingStallImage = false);
+    }
+  }
+
   Future<void> _saveStallProfile() async {
     if (!_stallFormKey.currentState!.validate()) return;
     final stall = widget.stall;
@@ -172,7 +201,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     setState(() => _savingStall = true);
     try {
+      final bytes = _stallImageBytes;
+      final imageUrl = bytes == null
+          ? null
+          : await widget.appData.uploadFoodImage(
+              stallId: stall.id,
+              fileName: _stallImageName!,
+              bytes: bytes,
+            );
+      if (!mounted) return;
       await widget.appData.updateStallProfile(
+        imageUrl: imageUrl,
         stallId: stall.id,
         name: _stallNameController.text,
         description: _stallDescriptionController.text,
@@ -183,7 +222,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
         closesAt: _closesAt.text.trim().isEmpty ? null : _closesAt.text.trim(),
         pickupMinutes: int.parse(_pickupMinutes.text.trim()),
       );
-      if (mounted) _showMessage('Storefront profile saved.');
+      if (mounted) {
+        setState(() {
+          _stallImageName = null;
+          _stallImageBytes = null;
+        });
+        _showMessage('Storefront profile saved.');
+      }
     } catch (error) {
       if (mounted) _showMessage('Unable to save storefront profile: $error');
     } finally {
@@ -460,8 +505,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         },
                       ),
                       const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: _savingStall || _pickingStallImage
+                            ? null
+                            : _chooseStallImage,
+                        icon: const Icon(Icons.image_outlined),
+                        label: const Text('Choose storefront photo'),
+                      ),
+                      if (_stallImageName case final name?) Text(name),
+                      const SizedBox(height: 8),
                       FilledButton(
-                        onPressed: _savingStall ? null : _saveStallProfile,
+                        onPressed: _savingStall || _pickingStallImage
+                            ? null
+                            : _saveStallProfile,
                         child: _savingStall
                             ? const SizedBox(
                                 height: 20,

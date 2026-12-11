@@ -91,7 +91,21 @@ class _ReportsConcernsScreenState extends State<ReportsConcernsScreen> {
     final stalls = widget.appData.stalls;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Reports & Concerns')),
+      appBar: AppBar(
+        title: const Text('Reports & Concerns'),
+        actions: [
+          IconButton(
+            tooltip: 'My submissions',
+            icon: const Icon(Icons.history),
+            onPressed: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(
+                builder: (_) => _MyFeedbackScreen(appData: widget.appData),
+              ),
+            ),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(18),
         children: [
@@ -230,4 +244,73 @@ class _ReportsConcernsScreenState extends State<ReportsConcernsScreen> {
       ),
     );
   }
+}
+
+class _MyFeedbackScreen extends StatefulWidget {
+  const _MyFeedbackScreen({required this.appData});
+
+  final AppData appData;
+
+  @override
+  State<_MyFeedbackScreen> createState() => _MyFeedbackScreenState();
+}
+
+class _MyFeedbackScreenState extends State<_MyFeedbackScreen> {
+  late var _submissions = widget.appData.loadMyFeedback();
+
+  void _refresh() {
+    setState(() {
+      _submissions = widget.appData.loadMyFeedback();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('My submissions'),
+      actions: [
+        IconButton(
+          tooltip: 'Refresh submissions',
+          onPressed: _refresh,
+          icon: const Icon(Icons.refresh),
+        ),
+      ],
+    ),
+    body: FutureBuilder(
+      future: _submissions,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final entries = snapshot.data;
+        if (entries == null) {
+          return Center(
+            child: TextButton(
+              onPressed: _refresh,
+              child: const Text('Could not load submissions. Try again.'),
+            ),
+          );
+        }
+        if (entries.isEmpty) {
+          return const Center(
+            child: Text('No reports or concerns submitted yet.'),
+          );
+        }
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            for (final entry in entries)
+              Card(
+                child: ListTile(
+                  title: Text(entry['subject'] as String),
+                  subtitle: Text(
+                    '${entry['kind']} · ${entry['status']}\n${entry['description']}',
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    ),
+  );
 }

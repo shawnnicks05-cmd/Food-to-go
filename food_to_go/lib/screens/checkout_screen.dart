@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../services/app_data.dart';
@@ -141,7 +143,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 }
 
-class _OrderConfirmationScreen extends StatelessWidget {
+class _OrderConfirmationScreen extends StatefulWidget {
   const _OrderConfirmationScreen({
     required this.order,
     required this.appData,
@@ -151,6 +153,30 @@ class _OrderConfirmationScreen extends StatelessWidget {
   final PlacedOrder order;
   final AppData appData;
   final String paymentMethod;
+
+  @override
+  State<_OrderConfirmationScreen> createState() =>
+      _OrderConfirmationScreenState();
+}
+
+class _OrderConfirmationScreenState extends State<_OrderConfirmationScreen> {
+  Timer? _returnTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _returnTimer = Timer(const Duration(seconds: 7), () {
+      if (mounted && ModalRoute.isCurrentOf(context) == true) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _returnTimer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -176,22 +202,25 @@ class _OrderConfirmationScreen extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               const Text(
-                'Your order has been saved.',
+                'Show this ticket at pickup. Returning home in 7 seconds.',
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 18),
-              Text('Order #${order.id.substring(0, 8)}'),
-              Text('Items: ${order.itemCount}'),
-              Text('Payment: $paymentMethod'),
-              Text('Total: ₱${order.total.toStringAsFixed(2)}'),
+              Text('Order #${widget.order.id.substring(0, 8)}'),
+              Text('Items: ${widget.order.itemCount}'),
+              Text('Payment: ${widget.paymentMethod}'),
+              Text('Total: ₱${widget.order.total.toStringAsFixed(2)}'),
               const SizedBox(height: 24),
               OutlinedButton(
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => OrdersScreen(appData: appData),
-                  ),
-                ),
+                onPressed: () {
+                  _returnTimer?.cancel();
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => OrdersScreen(appData: widget.appData),
+                    ),
+                  );
+                },
                 child: const Text('Track order'),
               ),
               SizedBox(

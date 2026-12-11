@@ -222,7 +222,7 @@ class AppData extends ChangeNotifier {
           row['created_at'] as String? ?? '',
         )?.toLocal(),
         needsReview: row['needs_review'] == true,
-        requestedName: row['requested_name'] as String?,
+        requestedName: (row['requested_name'] as String?)?.trim(),
       );
     }).toList();
   }
@@ -232,7 +232,7 @@ class AppData extends ChangeNotifier {
       'approve_requested_storefront',
       params: {
         'p_user_id': account.userId,
-        'p_expected_name': account.requestedName,
+        'p_expected_name': account.requestedName?.trim(),
       },
     );
   }
@@ -308,6 +308,38 @@ class AppData extends ChangeNotifier {
           'id, subject, description, status, created_at, food_stalls(name)',
         )
         .eq('kind', kind)
+        .isFilter('archived_at', null)
+        .order('created_at', ascending: false)
+        .timeout(_loadTimeout);
+  }
+
+  Future<List<Map<String, dynamic>>> loadArchivedFeedback() async {
+    return await _requireClient()
+        .from('student_feedback')
+        .select(
+          'id, kind, subject, description, status, created_at, archived_at, food_stalls(name)',
+        )
+        .not('archived_at', 'is', null)
+        .order('archived_at', ascending: false)
+        .timeout(_loadTimeout);
+  }
+
+  Future<void> manageFeedbackTicket(String id, String action) async {
+    await _requireClient()
+        .rpc<void>(
+          'manage_feedback_ticket',
+          params: {'p_id': id, 'p_action': action},
+        )
+        .timeout(_loadTimeout);
+  }
+
+  Future<List<Map<String, dynamic>>> loadMyFeedback() async {
+    final client = _requireClient();
+    final userId = _requireUser();
+    return await client
+        .from('student_feedback')
+        .select('kind, subject, description, status, food_stalls(name)')
+        .eq('user_id', userId)
         .order('created_at', ascending: false)
         .timeout(_loadTimeout);
   }
@@ -509,6 +541,7 @@ class AppData extends ChangeNotifier {
     required String? opensAt,
     required String? closesAt,
     required int pickupMinutes,
+    String? imageUrl,
   }) async {
     final client = _requireClient();
     final stall = getStall(stallId);
@@ -528,6 +561,7 @@ class AppData extends ChangeNotifier {
           'opens_at': opensAt,
           'closes_at': closesAt,
           'pickup_minutes': pickupMinutes,
+          'image_url': ?imageUrl,
         })
         .eq('id', stallId)
         .select()
@@ -547,7 +581,8 @@ class AppData extends ChangeNotifier {
       ..ordersPaused = updatedStall.ordersPaused
       ..opensAt = updatedStall.opensAt
       ..closesAt = updatedStall.closesAt
-      ..pickupMinutes = updatedStall.pickupMinutes;
+      ..pickupMinutes = updatedStall.pickupMinutes
+      ..imageUrl = updatedStall.imageUrl;
 
     notifyListeners();
   }

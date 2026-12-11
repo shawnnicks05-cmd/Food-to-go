@@ -1,5 +1,5 @@
-
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../services/app_data.dart';
 
@@ -7,6 +7,7 @@ enum AdminSection {
   dashboard,
   reports,
   concerns,
+  archivedTickets,
   approvalRequests,
   topFavoriteFoods,
   favoriteCategoryPerStall,
@@ -23,18 +24,18 @@ class AdminDashboardScreen extends StatefulWidget {
   final VoidCallback onSignOut;
 
   @override
-  State<AdminDashboardScreen> createState() =>
-      _AdminDashboardScreenState();
+  State<AdminDashboardScreen> createState() => _AdminDashboardScreenState();
 }
 
-class _AdminDashboardScreenState
-    extends State<AdminDashboardScreen> {
+class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   AdminSection _section = AdminSection.dashboard;
 
   List<PendingStallAccount> _accounts = [];
 
   List<Map<String, dynamic>> _reports = [];
   List<Map<String, dynamic>> _concerns = [];
+  List<Map<String, dynamic>> _archivedTickets = [];
+  String _ticketSort = 'Newest first';
 
   Map<String, dynamic> _favoriteDashboard = {};
 
@@ -64,24 +65,24 @@ class _AdminDashboardScreenState
           break;
 
         case AdminSection.approvalRequests:
-          _accounts =
-              await widget.appData.loadPendingStallAccounts();
+          _accounts = await widget.appData.loadPendingStallAccounts();
           break;
 
         case AdminSection.reports:
-          _reports =
-              await widget.appData.loadFeedback('Report');
+          _reports = await widget.appData.loadFeedback('Report');
           break;
 
         case AdminSection.concerns:
-          _concerns =
-              await widget.appData.loadFeedback('Concern');
+          _concerns = await widget.appData.loadFeedback('Concern');
+          break;
+
+        case AdminSection.archivedTickets:
+          _archivedTickets = await widget.appData.loadArchivedFeedback();
           break;
 
         case AdminSection.topFavoriteFoods:
         case AdminSection.favoriteCategoryPerStall:
-          _favoriteDashboard =
-              await widget.appData.loadFavoriteDashboard();
+          _favoriteDashboard = await widget.appData.loadFavoriteDashboard();
           break;
       }
     } catch (error) {
@@ -99,9 +100,23 @@ class _AdminDashboardScreenState
   // APPROVE STOREFRONT REQUEST
   // ============================================================
 
-  Future<void> _approve(
-    PendingStallAccount account,
-  ) async {
+  String _approvalMessage(Object error, String fallback) {
+    if (error is! PostgrestException) return fallback;
+    if (error.code == 'PGRST202') {
+      return 'Apply the latest Food to Go SQL upgrade, then refresh the requests.';
+    }
+    if (error.code == 'P0001') return error.message;
+    return fallback;
+  }
+
+  void _showApprovalMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..removeCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _approve(PendingStallAccount account) async {
+    if (_processing || (account.requestedName?.trim().isEmpty ?? true)) return;
     setState(() {
       _processing = true;
       _error = null;
@@ -113,19 +128,17 @@ class _AdminDashboardScreenState
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '${account.email} has been approved.',
-          ),
-        ),
+        SnackBar(content: Text('${account.email} has been approved.')),
       );
 
       await _loadCurrentSection();
     } catch (error) {
+      if (!mounted) return;
+      await _loadCurrentSection();
       if (mounted) {
-        setState(() {
-          _error = 'Unable to approve account: $error';
-        });
+        _showApprovalMessage(
+          _approvalMessage(error, 'Could not approve the request. Try again.'),
+        );
       }
     } finally {
       if (mounted) {
@@ -140,63 +153,41 @@ class _AdminDashboardScreenState
   // DECLINE STOREFRONT REQUEST
   // ============================================================
 
-  Future<void> _decline(
-    PendingStallAccount account,
-  ) async {
-    final controller = TextEditingController();
+  Future<void> _decline(PendingStallAccount account) async {
+    if (_processing) return;
+    var input = '';
 
     final reason = await showDialog<String>(
       context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Decline Application'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Decline the storefront request from '
-                '${account.email}?',
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: controller,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Reason for declining',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          scrollable: true,
+          title: const Text('Decline application'),
+          content: TextField(
+            maxLength: 500,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Reason for declining',
+            ),
+            onChanged: (value) => refresh(() => input = value.trim()),
           ),
           actions: [
             TextButton(
-              onPressed: () {
-                Navigator.pop(dialogContext);
-              },
+              onPressed: () => Navigator.pop(dialogContext),
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () {
-                if (controller.text.trim().isEmpty) {
-                  return;
-                }
-
-                Navigator.pop(
-                  dialogContext,
-                  controller.text.trim(),
-                );
-              },
-              child: const Text('Decline'),
+              onPressed: input.isEmpty
+                  ? null
+                  : () => Navigator.pop(dialogContext, input),
+              child: const Text('Decline request'),
             ),
           ],
-        );
-      },
+        ),
+      ),
     );
 
-    controller.dispose();
-
-    if (reason == null || reason.isEmpty) return;
+    if (!mounted || reason == null || reason.isEmpty) return;
 
     setState(() {
       _processing = true;
@@ -204,27 +195,22 @@ class _AdminDashboardScreenState
     });
 
     try {
-      await widget.appData.declineStorefrontRequest(
-        account.userId,
-        reason,
-      );
+      await widget.appData.declineStorefrontRequest(account.userId, reason);
 
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '${account.email} application declined.',
-          ),
-        ),
+        SnackBar(content: Text('${account.email} application declined.')),
       );
 
       await _loadCurrentSection();
     } catch (error) {
+      if (!mounted) return;
+      await _loadCurrentSection();
       if (mounted) {
-        setState(() {
-          _error = 'Unable to decline application: $error';
-        });
+        _showApprovalMessage(
+          _approvalMessage(error, 'Could not decline the request. Try again.'),
+        );
       }
     } finally {
       if (mounted) {
@@ -239,25 +225,17 @@ class _AdminDashboardScreenState
   // FEEDBACK STATUS
   // ============================================================
 
-  Future<void> _updateFeedback(
-    String id,
-    String status,
-  ) async {
+  Future<void> _updateFeedback(String id, String status) async {
     try {
-      await widget.appData.updateFeedbackStatus(
-        id,
-        status,
-      );
+      await widget.appData.updateFeedbackStatus(id, status);
 
       await _loadCurrentSection();
 
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Feedback status updated.'),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Feedback status updated.')));
     } catch (error) {
       if (mounted) {
         setState(() {
@@ -284,6 +262,9 @@ class _AdminDashboardScreenState
 
       case AdminSection.approvalRequests:
         return 'Approval Requests';
+
+      case AdminSection.archivedTickets:
+        return 'Archived Tickets';
 
       case AdminSection.topFavoriteFoods:
         return 'Top 3 Favorite Foods';
@@ -315,9 +296,7 @@ class _AdminDashboardScreenState
         actions: [
           IconButton(
             tooltip: 'Refresh',
-            onPressed: _loading || _processing
-                ? null
-                : _loadCurrentSection,
+            onPressed: _loading || _processing ? null : _loadCurrentSection,
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -325,30 +304,24 @@ class _AdminDashboardScreenState
 
       drawer: Drawer(
         child: SafeArea(
-          child: Column(
+          child: ListView(
+            padding: EdgeInsets.zero,
             children: [
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(24),
-                color: Theme.of(context)
-                    .colorScheme
-                    .primaryContainer,
+                color: Theme.of(context).colorScheme.primaryContainer,
                 child: Column(
-                  crossAxisAlignment:
-                      CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const CircleAvatar(
                       radius: 28,
-                      child: Icon(
-                        Icons.admin_panel_settings,
-                      ),
+                      child: Icon(Icons.admin_panel_settings),
                     ),
                     const SizedBox(height: 12),
                     Text(
                       'Food to Go',
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleLarge,
+                      style: Theme.of(context).textTheme.titleLarge,
                     ),
                     const Text('Administrator'),
                   ],
@@ -374,6 +347,12 @@ class _AdminDashboardScreenState
               ),
 
               _drawerItem(
+                icon: Icons.archive_outlined,
+                title: 'Archived Tickets',
+                section: AdminSection.archivedTickets,
+              ),
+
+              _drawerItem(
                 icon: Icons.fact_check_outlined,
                 title: 'Approval Requests',
                 section: AdminSection.approvalRequests,
@@ -382,16 +361,12 @@ class _AdminDashboardScreenState
               const Divider(),
 
               Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  16, 8, 16, 4,
-                ),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
                     'ANALYTICS',
-                    style: Theme.of(context)
-                        .textTheme
-                        .labelSmall,
+                    style: Theme.of(context).textTheme.labelSmall,
                   ),
                 ),
               ),
@@ -408,15 +383,10 @@ class _AdminDashboardScreenState
                 section: AdminSection.favoriteCategoryPerStall,
               ),
 
-              const Spacer(),
-
               const Divider(),
 
               ListTile(
-                leading: const Icon(
-                  Icons.logout,
-                  color: Colors.red,
-                ),
+                leading: const Icon(Icons.logout, color: Colors.red),
                 title: const Text('Log out'),
                 onTap: widget.onSignOut,
               ),
@@ -452,9 +422,7 @@ class _AdminDashboardScreenState
 
   Widget _buildSelectedPage() {
     if (_loading) {
-      return const Center(
-        child: CircularProgressIndicator(),
-      );
+      return const Center(child: CircularProgressIndicator());
     }
 
     if (_error != null) {
@@ -464,15 +432,9 @@ class _AdminDashboardScreenState
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
-                Icons.error_outline,
-                size: 45,
-              ),
+              const Icon(Icons.error_outline, size: 45),
               const SizedBox(height: 12),
-              Text(
-                _error!,
-                textAlign: TextAlign.center,
-              ),
+              Text(_error!, textAlign: TextAlign.center),
               const SizedBox(height: 16),
               FilledButton.icon(
                 onPressed: _loadCurrentSection,
@@ -490,19 +452,20 @@ class _AdminDashboardScreenState
         return _buildDashboard();
 
       case AdminSection.reports:
-        return _buildFeedbackPage(
-          'Submitted Reports',
-          _reports,
-        );
+        return _buildFeedbackPage('Submitted Reports', _reports);
 
       case AdminSection.concerns:
-        return _buildFeedbackPage(
-          'Submitted Concerns',
-          _concerns,
-        );
+        return _buildFeedbackPage('Submitted Concerns', _concerns);
 
       case AdminSection.approvalRequests:
         return _buildApprovalRequests();
+
+      case AdminSection.archivedTickets:
+        return _buildFeedbackPage(
+          'Archived Tickets',
+          _archivedTickets,
+          archived: true,
+        );
 
       case AdminSection.topFavoriteFoods:
         return _buildTopFavoriteFoods();
@@ -522,16 +485,12 @@ class _AdminDashboardScreenState
       children: [
         Text(
           'Welcome, Administrator!',
-          style: Theme.of(context)
-              .textTheme
-              .headlineSmall,
+          style: Theme.of(context).textTheme.headlineSmall,
         ),
 
         const SizedBox(height: 6),
 
-        const Text(
-          'Manage Food to Go and monitor its activities.',
-        ),
+        const Text('Manage Food to Go and monitor its activities.'),
 
         const SizedBox(height: 22),
 
@@ -584,7 +543,7 @@ class _AdminDashboardScreenState
         padding: const EdgeInsets.all(18),
         children: [
           Text(
-            'Food Stall Applications',
+            'Food Stall Account Approvals',
             style: Theme.of(context).textTheme.titleLarge,
           ),
 
@@ -600,11 +559,7 @@ class _AdminDashboardScreenState
           if (_accounts.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 30),
-              child: Center(
-                child: Text(
-                  'There are no pending applications.',
-                ),
-              ),
+              child: Center(child: Text('No requests need your attention.')),
             ),
 
           ..._accounts.map(
@@ -613,30 +568,25 @@ class _AdminDashboardScreenState
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
-                  crossAxisAlignment:
-                      CrossAxisAlignment.stretch,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
                       account.email,
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleMedium,
+                      style: Theme.of(context).textTheme.titleMedium,
                     ),
 
                     const SizedBox(height: 12),
 
                     const Text(
                       'Requested storefront name:',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                      ),
+                      style: TextStyle(fontWeight: FontWeight.bold),
                     ),
 
                     const SizedBox(height: 4),
 
                     Text(
                       account.requestedName ??
-                          'No storefront name provided',
+                          'Waiting for the applicant to save a stall name',
                     ),
 
                     const SizedBox(height: 8),
@@ -644,9 +594,7 @@ class _AdminDashboardScreenState
                     if (account.createdAt != null)
                       Text(
                         'Submitted: ${account.createdAt}',
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodySmall,
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
 
                     if (account.needsReview)
@@ -654,9 +602,7 @@ class _AdminDashboardScreenState
                         padding: EdgeInsets.only(top: 8),
                         child: Text(
                           'This application needs review.',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                          ),
+                          style: TextStyle(fontWeight: FontWeight.bold),
                         ),
                       ),
 
@@ -666,7 +612,10 @@ class _AdminDashboardScreenState
                       children: [
                         Expanded(
                           child: FilledButton(
-                            onPressed: _processing
+                            onPressed:
+                                _processing ||
+                                    (account.requestedName?.trim().isEmpty ??
+                                        true)
                                 ? null
                                 : () => _approve(account),
                             child: const Text('Approve'),
@@ -699,52 +648,111 @@ class _AdminDashboardScreenState
   // REPORTS AND CONCERNS
   // ============================================================
 
+  Future<void> _manageTicket(String id, String action) async {
+    if (_processing) return;
+    if (action == 'delete') {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Permanently delete ticket?'),
+          content: const Text(
+            'This removes the archived report or concern permanently.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Delete permanently'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true || _processing) return;
+    }
+
+    setState(() => _processing = true);
+    try {
+      await widget.appData.manageFeedbackTicket(id, action);
+      if (mounted) await _loadCurrentSection();
+    } catch (error) {
+      if (mounted) {
+        _showApprovalMessage(
+          _approvalMessage(error, 'Could not change this ticket. Try again.'),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _processing = false);
+    }
+  }
+
   Widget _buildFeedbackPage(
     String title,
-    List<Map<String, dynamic>> feedback,
-  ) {
+    List<Map<String, dynamic>> feedback, {
+    bool archived = false,
+  }) {
+    final sorted = [...feedback]
+      ..sort((a, b) {
+        if (_ticketSort == 'Status') {
+          final order = ['New', 'Reviewed', 'Resolved'];
+          final byStatus = order
+              .indexOf(a['status'])
+              .compareTo(order.indexOf(b['status']));
+          if (byStatus != 0) return byStatus;
+        }
+        final dateField = archived ? 'archived_at' : 'created_at';
+        final byDate = (a[dateField] as String).compareTo(
+          b[dateField] as String,
+        );
+        return _ticketSort == 'Oldest first' ? byDate : -byDate;
+      });
+
     return RefreshIndicator(
       onRefresh: _loadCurrentSection,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(18),
         children: [
-          Text(
-            title,
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
+          Text(title, style: Theme.of(context).textTheme.titleLarge),
 
           const SizedBox(height: 12),
 
-          if (feedback.isEmpty)
+          DropdownButtonFormField<String>(
+            initialValue: _ticketSort,
+            decoration: const InputDecoration(labelText: 'Sort tickets'),
+            items: [
+              for (final sort in ['Newest first', 'Oldest first', 'Status'])
+                DropdownMenuItem(value: sort, child: Text(sort)),
+            ],
+            onChanged: (value) {
+              if (value != null) setState(() => _ticketSort = value);
+            },
+          ),
+          const SizedBox(height: 12),
+          if (sorted.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 30),
-              child: Center(
-                child: Text('No submissions found.'),
-              ),
+              child: Center(child: Text('No submissions found.')),
             ),
 
-          ...feedback.map((item) {
+          ...sorted.map((item) {
             final id = item['id'] as String;
-            final subject = item['subject'] as String? ??
-                'No subject';
+            final subject = item['subject'] as String? ?? 'No subject';
 
-            final description =
-                item['description'] as String? ?? '';
+            final description = item['description'] as String? ?? '';
 
-            final status =
-                item['status'] as String? ?? 'Pending';
+            final status = item['status'] as String? ?? 'New';
 
-            final createdAt =
-                item['created_at'] as String? ?? '';
+            final createdAt = item['created_at'] as String? ?? '';
 
             final stallData = item['food_stalls'];
 
             String stallName = 'General';
 
             if (stallData is Map) {
-              stallName =
-                  stallData['name']?.toString() ?? 'General';
+              stallName = stallData['name']?.toString() ?? 'General';
             }
 
             return Card(
@@ -752,14 +760,11 @@ class _AdminDashboardScreenState
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
-                  crossAxisAlignment:
-                      CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       subject,
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleMedium,
+                      style: Theme.of(context).textTheme.titleMedium,
                     ),
 
                     const SizedBox(height: 8),
@@ -775,53 +780,64 @@ class _AdminDashboardScreenState
                     if (createdAt.isNotEmpty)
                       Text(
                         'Submitted: $createdAt',
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodySmall,
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
 
                     const SizedBox(height: 12),
 
-                    DropdownButtonFormField<String>(
-                      initialValue: [
-                        'Pending',
-                        'In Progress',
-                        'Resolved',
-                        'Closed',
-                      ].contains(status)
-                          ? status
-                          : 'Pending',
-                      decoration: const InputDecoration(
-                        labelText: 'Update status',
-                        border: OutlineInputBorder(),
+                    if (archived) ...[
+                      Text(item['kind'] as String? ?? 'Ticket'),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          OutlinedButton(
+                            onPressed: _processing
+                                ? null
+                                : () => _manageTicket(id, 'restore'),
+                            child: const Text('Restore'),
+                          ),
+                          TextButton(
+                            onPressed: _processing
+                                ? null
+                                : () => _manageTicket(id, 'delete'),
+                            child: const Text('Delete permanently'),
+                          ),
+                        ],
                       ),
-                      items: const [
-                        DropdownMenuItem(
-                          value: 'Pending',
-                          child: Text('Pending'),
+                    ] else ...[
+                      DropdownButtonFormField<String>(
+                        key: ValueKey((id, status)),
+                        initialValue:
+                            const [
+                              'New',
+                              'Reviewed',
+                              'Resolved',
+                            ].contains(status)
+                            ? status
+                            : null,
+                        decoration: const InputDecoration(
+                          labelText: 'Update status',
                         ),
-                        DropdownMenuItem(
-                          value: 'In Progress',
-                          child: Text('In Progress'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'Resolved',
-                          child: Text('Resolved'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'Closed',
-                          child: Text('Closed'),
-                        ),
-                      ],
-                      onChanged: _processing
-                          ? null
-                          : (value) {
-                              if (value != null &&
-                                  value != status) {
-                                _updateFeedback(id, value);
-                              }
-                            },
-                    ),
+                        items: [
+                          for (final state in ['New', 'Reviewed', 'Resolved'])
+                            DropdownMenuItem(value: state, child: Text(state)),
+                        ],
+                        onChanged: _processing
+                            ? null
+                            : (value) {
+                                if (value != null && value != status) {
+                                  _updateFeedback(id, value);
+                                }
+                              },
+                      ),
+                      TextButton.icon(
+                        onPressed: _processing
+                            ? null
+                            : () => _manageTicket(id, 'archive'),
+                        icon: const Icon(Icons.archive_outlined),
+                        label: const Text('Archive ticket'),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -863,26 +879,14 @@ class _AdminDashboardScreenState
 
         ...foodList.asMap().entries.map((entry) {
           final index = entry.key;
-          final food = Map<String, dynamic>.from(
-            entry.value as Map,
-          );
+          final food = Map<String, dynamic>.from(entry.value as Map);
 
           return Card(
             child: ListTile(
-              leading: CircleAvatar(
-                child: Text('${index + 1}'),
-              ),
-              title: Text(
-                food['food_name']?.toString() ??
-                    'Unknown food',
-              ),
-              subtitle: Text(
-                food['stall_name']?.toString() ??
-                    'Unknown stall',
-              ),
-              trailing: Text(
-                '${food['saves'] ?? 0} saves',
-              ),
+              leading: CircleAvatar(child: Text('${index + 1}')),
+              title: Text(food['food_name']?.toString() ?? 'Unknown food'),
+              subtitle: Text(food['stall_name']?.toString() ?? 'Unknown stall'),
+              trailing: Text('${food['saves'] ?? 0} saves'),
             ),
           );
         }),
@@ -897,8 +901,7 @@ class _AdminDashboardScreenState
   Widget _buildFavoriteCategories() {
     final categories = _favoriteDashboard['categories'];
 
-    final categoryList =
-        categories is List ? categories : [];
+    final categoryList = categories is List ? categories : [];
 
     return ListView(
       padding: const EdgeInsets.all(18),
@@ -910,38 +913,26 @@ class _AdminDashboardScreenState
 
         const SizedBox(height: 8),
 
-        const Text(
-          'The most popular food category for each storefront.',
-        ),
+        const Text('The most popular food category for each storefront.'),
 
         const SizedBox(height: 16),
 
         if (categoryList.isEmpty)
-          const Text(
-            'No favorite category statistics available.',
-          ),
+          const Text('No favorite category statistics available.'),
 
         ...categoryList.map((entry) {
-          final category = Map<String, dynamic>.from(
-            entry as Map,
-          );
+          final category = Map<String, dynamic>.from(entry as Map);
 
           return Card(
             child: ListTile(
-              leading: const Icon(
-                Icons.category_outlined,
-              ),
+              leading: const Icon(Icons.category_outlined),
               title: Text(
-                category['stall_name']?.toString() ??
-                    'Unknown stall',
+                category['stall_name']?.toString() ?? 'Unknown stall',
               ),
               subtitle: Text(
-                category['category']?.toString() ??
-                    'Uncategorized',
+                category['category']?.toString() ?? 'Uncategorized',
               ),
-              trailing: Text(
-                '${category['saves'] ?? 0} saves',
-              ),
+              trailing: Text('${category['saves'] ?? 0} saves'),
             ),
           );
         }),

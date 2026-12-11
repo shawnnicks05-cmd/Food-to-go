@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:food_to_go/account_type.dart';
 import 'package:food_to_go/auth_screen.dart';
 import 'package:food_to_go/main.dart';
@@ -12,17 +13,51 @@ class _AdminTestData extends AppData {
   _AdminTestData() : super.withStalls([]);
 
   bool approved = false;
+  bool renameBeforeApproval = false;
+  String requestedName = 'Campus Cafe';
   String? declineReason;
+
+  bool archived = false;
+  bool deleted = false;
+  final ticket = <String, dynamic>{
+    'id': 'ticket-1',
+    'kind': 'Concern',
+    'subject': 'Missing pickup number',
+    'description': 'Please check my receipt.',
+    'status': 'Resolved',
+    'created_at': '2026-12-11T09:00:00Z',
+    'archived_at': '2026-12-11T10:00:00Z',
+  };
+
+  @override
+  Future<List<Map<String, dynamic>>> loadFeedback(String kind) async =>
+      !archived && !deleted && kind == 'Concern' ? [ticket] : [];
+
+  @override
+  Future<List<Map<String, dynamic>>> loadArchivedFeedback() async =>
+      archived && !deleted ? [ticket] : [];
+
+  @override
+  Future<void> manageFeedbackTicket(String id, String action) async {
+    expect(id, 'ticket-1');
+    switch (action) {
+      case 'archive':
+        archived = true;
+      case 'delete':
+        expect(archived, isTrue);
+        deleted = true;
+    }
+  }
 
   @override
   Future<List<PendingStallAccount>> loadPendingStallAccounts() async =>
       approved || declineReason != null
       ? []
       : [
-          const PendingStallAccount(
+          PendingStallAccount(
             userId: 'stall-user',
             email: 'owner@example.com',
-            requestedName: 'Campus Cafe',
+            requestedName: requestedName,
           ),
         ];
 
@@ -41,7 +76,16 @@ class _AdminTestData extends AppData {
   @override
   Future<void> approveRequestedStorefront(PendingStallAccount account) async {
     expect(account.userId, 'stall-user');
-    expect(account.requestedName, 'Campus Cafe');
+    expect(account.requestedName, requestedName);
+    if (renameBeforeApproval) {
+      renameBeforeApproval = false;
+      requestedName = 'Campus Kitchen';
+      throw const PostgrestException(
+        code: 'P0001',
+        message:
+            'The applicant changed the stall name. Review the updated request.',
+      );
+    }
     approved = true;
   }
 }
@@ -365,8 +409,10 @@ void main() {
     expect(find.text('No requests need your attention.'), findsOneWidget);
   });
 
-  testWidgets('admin account opens approval dashboard', (tester) async {
-    final appData = _AdminTestData();
+  testWidgets('admin reviews a renamed stall before approving it', (
+    tester,
+  ) async {
+    final appData = _AdminTestData()..renameBeforeApproval = true;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -394,10 +440,59 @@ void main() {
     expect(find.text('Campus Cafe'), findsOneWidget);
     await tester.tap(find.text('Approve'));
     await tester.pumpAndSettle();
+    expect(appData.approved, isFalse);
+    expect(find.text('Campus Kitchen'), findsOneWidget);
+    expect(
+      find.text(
+        'The applicant changed the stall name. Review the updated request.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Approve'));
+    await tester.pumpAndSettle();
     expect(appData.approved, isTrue);
     expect(find.text('No requests need your attention.'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     appData.dispose();
+  });
+  testWidgets('admin archives a ticket and confirms permanent deletion', (
+    tester,
+  ) async {
+    final appData = _AdminTestData();
+    addTearDown(appData.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(
+          email: 'admin@example.com',
+          accountType: AccountType.admin,
+          storefrontId: null,
+          appData: appData,
+        ),
+      ),
+    );
+    Future<void> openSection(String name) async {
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(of: find.byType(Drawer), matching: find.text(name)),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await openSection('Concerns');
+    expect(find.text('Missing pickup number'), findsOneWidget);
+    await tester.tap(find.text('Archive ticket'));
+    await tester.pumpAndSettle();
+    expect(appData.archived, isTrue);
+    expect(appData.deleted, isFalse);
+    await openSection('Archived Tickets');
+    await tester.tap(find.text('Delete permanently'));
+    await tester.pumpAndSettle();
+    expect(appData.deleted, isFalse);
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete permanently'));
+    await tester.pumpAndSettle();
+    expect(appData.deleted, isTrue);
+    expect(find.text('Missing pickup number'), findsNothing);
   });
 }

@@ -74,90 +74,25 @@ class CartScreen extends StatelessWidget {
 
                     return Card(
                       margin: const EdgeInsets.only(bottom: 12),
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
+                      child: ListTile(
+                        leading: FoodImage(
+                          imageUrl: item.food.imageUrl,
+                          width: 56,
+                          height: 56,
+                        ),
+                        title: Text(item.food.name),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              children: [
-                                FoodImage(
-                                  imageUrl: item.food.imageUrl,
-                                  height: 80,
-                                  width: 80,
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        item.food.name,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                      Text(item.purchaseLabel),
-                                      Text(
-                                        '₱${item.unitPrice.toStringAsFixed(2)} each',
-                                      ),
-                                      if (!item.food.isAvailable)
-                                        const Text(
-                                          'Currently unavailable',
-                                          style: TextStyle(color: Colors.red),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                                IconButton(
-                                  tooltip: 'Remove item',
-                                  onPressed: () => cart.removeItem(index),
-                                  icon: const Icon(
-                                    Icons.delete_outline,
-                                    color: Colors.red,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const Divider(),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Row(
-                                  children: [
-                                    IconButton(
-                                      onPressed: () => cart.updateQuantity(
-                                        index,
-                                        item.quantity - 1,
-                                      ),
-                                      icon: const Icon(
-                                        Icons.remove_circle_outline,
-                                      ),
-                                    ),
-                                    Text(
-                                      '${item.quantity}',
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                    IconButton(
-                                      onPressed: () => cart.updateQuantity(
-                                        index,
-                                        item.quantity + 1,
-                                      ),
-                                      icon: const Icon(
-                                        Icons.add_circle_outline,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                Text(
-                                  '₱${item.subtotal.toStringAsFixed(2)}',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
+                            Text('${item.purchaseLabel} × ${item.quantity}'),
+                            Text('₱${item.unitPrice.toStringAsFixed(2)} each'),
+                            if (!item.food.isAvailable)
+                              const Text('Currently unavailable'),
+                            Text(
+                              '₱${item.subtotal.toStringAsFixed(2)}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ],
                         ),
@@ -197,6 +132,21 @@ class CartScreen extends StatelessWidget {
                       const SizedBox(height: 14),
                       SizedBox(
                         width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: () => Navigator.push<void>(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  _CartQuantitiesScreen(appData: appData),
+                            ),
+                          ),
+                          icon: const Icon(Icons.edit_outlined),
+                          label: const Text('Edit quantities'),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
                         child: FilledButton(
                           onPressed: () => _checkout(context),
                           child: const Text('Proceed to Checkout'),
@@ -209,6 +159,89 @@ class CartScreen extends StatelessWidget {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _CartQuantitiesScreen extends StatelessWidget {
+  const _CartQuantitiesScreen({required this.appData});
+
+  final AppData appData;
+
+  @override
+  Widget build(BuildContext context) {
+    final cart = appData.cart;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Edit quantities')),
+      body: ListenableBuilder(
+        listenable: cart,
+        builder: (context, _) {
+          final items = cart.items;
+          if (items.isEmpty) {
+            return const Center(child: Text('Your cart is empty.'));
+          }
+          return ListView.builder(
+            padding: const EdgeInsets.all(16),
+            itemCount: items.length,
+            itemBuilder: (context, index) {
+              final item = items[index];
+              return Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.food.name,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      Text(item.purchaseLabel),
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          IconButton(
+                            tooltip: 'Decrease quantity',
+                            onPressed: item.quantity <= 1
+                                ? null
+                                : () => cart.updateQuantity(
+                                    index,
+                                    item.quantity - 1,
+                                  ),
+                            icon: const Icon(Icons.remove_circle_outline),
+                          ),
+                          Text('${item.quantity}'),
+                          IconButton(
+                            tooltip: 'Increase quantity',
+                            onPressed: item.quantity >= 99
+                                ? null
+                                : () => cart.updateQuantity(
+                                    index,
+                                    item.quantity + 1,
+                                  ),
+                            icon: const Icon(Icons.add_circle_outline),
+                          ),
+                          IconButton(
+                            tooltip: 'Remove item',
+                            onPressed: () => cart.removeItem(index),
+                            icon: const Icon(Icons.delete_outline),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      ),
+      bottomNavigationBar: SafeArea(
+        minimum: const EdgeInsets.all(16),
+        child: FilledButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Done'),
+        ),
       ),
     );
   }

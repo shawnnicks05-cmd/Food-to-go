@@ -24,7 +24,8 @@
    requests and one-click approval. If the earlier upgrade is already installed,
    only the stall signup upgrade is needed for that change. Apply
    `upgrade_mobile_features.sql` after the signup upgrade for the current
-   mobile build. It adds declined requests, stall hours, pickup estimates,
+   mobile build. Then apply `upgrade_feedback_and_stall_photos.sql` to enable
+   private submission history, ticket archiving and deletion, and storefront photos. It adds declined requests, stall hours, pickup estimates,
    reorder support, and daily sales. Existing accounts, orders, and menus are retained.
 5. Create an account in Supabase Authentication, then edit the email in
    `add_admin.sql` and run that file separately. Use a dedicated account for
