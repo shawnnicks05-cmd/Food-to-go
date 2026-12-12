@@ -37,6 +37,28 @@ class _LiveStallData extends AppData {
 class _AdminTestData extends AppData {
   _AdminTestData() : super.withStalls([]);
 
+  bool deletedAccount = false;
+
+  @override
+  Future<List<Map<String, dynamic>>> loadManagedAccounts(
+    String search,
+    int offset,
+  ) async => deletedAccount
+      ? []
+      : [
+          {
+            'user_id': 'stall-user',
+            'email': 'owner@example.com',
+            'account_type': 'foodstall',
+          },
+        ];
+
+  @override
+  Future<void> deleteManagedAccount(String id) async {
+    expect(id, 'stall-user');
+    deletedAccount = true;
+  }
+
   bool approved = false;
   bool renameBeforeApproval = false;
   String? requestedName = 'Campus Cafe';
@@ -58,35 +80,42 @@ class _AdminTestData extends AppData {
 
   String? declineReason;
 
-  bool archived = false;
   bool deleted = false;
   final ticket = <String, dynamic>{
     'id': 'ticket-1',
     'kind': 'Concern',
     'subject': 'Missing pickup number',
     'description': 'Please check my receipt.',
-    'status': 'Resolved',
+    'status': 'New',
     'created_at': '2026-12-11T09:00:00Z',
-    'archived_at': '2026-12-11T10:00:00Z',
+    'archived_at': null,
   };
 
   @override
   Future<List<Map<String, dynamic>>> loadFeedback(String kind) async =>
-      !archived && !deleted && kind == 'Concern' ? [ticket] : [];
+      !deleted && kind == 'Concern' ? [ticket] : [];
 
   @override
-  Future<List<Map<String, dynamic>>> loadArchivedFeedback() async =>
-      archived && !deleted ? [ticket] : [];
+  Future<void> updateFeedbackStatus(
+    String id,
+    String status,
+    String previousStatus,
+  ) async {
+    expect(id, 'ticket-1');
+    expect(ticket['status'], previousStatus);
+    ticket['status'] = status;
+  }
 
   @override
   Future<void> manageFeedbackTicket(String id, String action) async {
     expect(id, 'ticket-1');
-    switch (action) {
-      case 'archive':
-        archived = true;
-      case 'delete':
-        expect(archived, isTrue);
-        deleted = true;
+    if (action == 'archive') {
+      expect(ticket['status'], 'Resolved');
+      ticket['archived_at'] = '2026-12-11T10:00:00Z';
+    } else {
+      expect(action, 'delete');
+      expect(ticket['archived_at'], isNotNull);
+      deleted = true;
     }
   }
 
@@ -648,7 +677,34 @@ void main() {
 
     appData.dispose();
   });
-  testWidgets('admin archives a ticket and confirms permanent deletion', (
+  testWidgets('admin must confirm before permanently deleting an account', (
+    tester,
+  ) async {
+    final appData = _AdminTestData();
+    addTearDown(appData.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(
+          email: 'admin@example.com',
+          accountType: AccountType.admin,
+          storefrontId: null,
+          appData: appData,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('User Accounts'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Delete account'));
+    await tester.pumpAndSettle();
+    expect(appData.deletedAccount, isFalse);
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete account'));
+    await tester.pumpAndSettle();
+    expect(appData.deletedAccount, isTrue);
+    expect(find.text('No matching accounts.'), findsOneWidget);
+  });
+
+  testWidgets('admin reviews, resolves, archives and deletes a concern', (
     tester,
   ) async {
     final appData = _AdminTestData();
@@ -674,12 +730,20 @@ void main() {
 
     await openSection('Concerns');
     expect(find.text('Missing pickup number'), findsOneWidget);
-    await tester.tap(find.text('Archive ticket'));
+    for (final action in [
+      'Mark reviewed',
+      'Mark resolved',
+      'Archive concern',
+    ]) {
+      await tester.ensureVisible(find.text(action));
+      await tester.tap(find.text(action));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Missing pickup number'), findsNothing);
+    await tester.tap(find.text('Archived'));
     await tester.pumpAndSettle();
-    expect(appData.archived, isTrue);
-    expect(appData.deleted, isFalse);
-    await openSection('Archived Tickets');
-    await tester.tap(find.text('Delete permanently'));
+    await tester.ensureVisible(find.text('Delete concern'));
+    await tester.tap(find.text('Delete concern'));
     await tester.pumpAndSettle();
     expect(appData.deleted, isFalse);
     await tester.tap(find.widgetWithText(FilledButton, 'Delete permanently'));

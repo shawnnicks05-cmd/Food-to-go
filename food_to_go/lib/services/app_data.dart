@@ -241,7 +241,7 @@ class AppData extends ChangeNotifier {
 
   Future<List<PendingStallAccount>> loadPendingStallAccounts() async {
     final response = await _requireClient().rpc(
-      'list_named_storefront_requests',
+      'list_open_storefront_requests',
     );
 
     if (response is! List) {
@@ -379,22 +379,10 @@ class AppData extends ChangeNotifier {
     return await _requireClient()
         .from('student_feedback')
         .select(
-          'id, subject, description, status, created_at, food_stalls(name)',
+          'id, subject, description, status, created_at, archived_at, food_stalls(name)',
         )
         .eq('kind', kind)
-        .isFilter('archived_at', null)
         .order('created_at', ascending: false)
-        .timeout(_loadTimeout);
-  }
-
-  Future<List<Map<String, dynamic>>> loadArchivedFeedback() async {
-    return await _requireClient()
-        .from('student_feedback')
-        .select(
-          'id, kind, subject, description, status, created_at, archived_at, food_stalls(name)',
-        )
-        .not('archived_at', 'is', null)
-        .order('archived_at', ascending: false)
         .timeout(_loadTimeout);
   }
 
@@ -418,11 +406,17 @@ class AppData extends ChangeNotifier {
         .timeout(_loadTimeout);
   }
 
-  Future<void> updateFeedbackStatus(String id, String status) async {
+  Future<void> updateFeedbackStatus(
+    String id,
+    String status,
+    String previousStatus,
+  ) async {
     await _requireClient()
         .from('student_feedback')
         .update({'status': status})
         .eq('id', id)
+        .eq('status', previousStatus)
+        .isFilter('archived_at', null)
         .select('id')
         .single();
   }
@@ -961,7 +955,7 @@ class AppData extends ChangeNotifier {
     if (client == null) return [];
     final rows = await client
         .rpc<List<dynamic>>(
-          'list_pickup_orders',
+          'list_pickup_tickets',
           params: {'p_stall_id': stallId},
         )
         .inFilter('status', ['placed', 'preparing', 'ready'])
@@ -977,7 +971,7 @@ class AppData extends ChangeNotifier {
   Future<List<PickupOrder>> loadPickupOrders({String? stallId}) async {
     final rows = await _requireClient()
         .rpc<List<dynamic>>(
-          'list_pickup_orders',
+          'list_pickup_tickets',
           params: {'p_stall_id': stallId},
         )
         .timeout(_loadTimeout);
@@ -998,6 +992,46 @@ class AppData extends ChangeNotifier {
         .timeout(_loadTimeout);
   }
 
+  Future<void> managePickupTicket({
+    required PickupOrder order,
+    required String stallId,
+    required bool staff,
+    required String action,
+  }) async {
+    await _requireClient()
+        .rpc<void>(
+          'manage_pickup_ticket',
+          params: {
+            'p_order_id': order.id,
+            'p_stall_id': stallId,
+            'p_as_staff': staff,
+            'p_action': action,
+          },
+        )
+        .timeout(_loadTimeout);
+  }
+
+  Future<List<Map<String, dynamic>>> loadManagedAccounts(
+    String search,
+    int offset,
+  ) async {
+    final rows = await _requireClient()
+        .rpc<List<dynamic>>(
+          'list_managed_accounts',
+          params: {'p_search': search, 'p_offset': offset},
+        )
+        .timeout(_loadTimeout);
+    return rows.cast<Map<String, dynamic>>();
+  }
+
+  Future<void> deleteManagedAccount(String id) async {
+    await _requireClient()
+        .rpc<void>('delete_managed_account', params: {'p_user_id': id})
+        .timeout(_loadTimeout);
+  }
+
+  bool isSignedInAccount(String id) => _userId == id;
+
   Future<PlacedOrder> placeOrder({
     required List<CartItem> items,
     required String paymentMethod,
@@ -1006,7 +1040,7 @@ class AppData extends ChangeNotifier {
     _requireUser();
 
     final response = await client.rpc(
-      'place_food_order',
+      'place_numbered_food_order',
       params: {
         'p_items': items
             .map(
@@ -1047,6 +1081,7 @@ class AppData extends ChangeNotifier {
       id: orderId,
       total: total.toDouble(),
       itemCount: itemCount.toInt(),
+      ticketNumber: response['ticket_number'] as int,
     );
   }
 
@@ -1099,10 +1134,12 @@ class PlacedOrder {
     required this.id,
     required this.total,
     required this.itemCount,
+    required this.ticketNumber,
   });
 
   final String id;
-  String get code => pickupCode(id);
+  final int ticketNumber;
+  String get code => ticketNumber.toString();
   final double total;
   final int itemCount;
 }

@@ -140,11 +140,66 @@ class _OrdersScreenState extends State<OrdersScreen> {
     }
   }
 
+  Future<void> _changeTicket(PickupOrder order, {required bool cancel}) async {
+    final stallId = widget.stallId ?? order.stallId;
+    if (_saving || _loading || stallId == null) return;
+    setState(() => _saving = true);
+    try {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(cancel ? 'Cancel this order?' : 'Delete this ticket?'),
+          content: Text(
+            cancel
+                ? 'This cancels the items in this ticket for ${order.stallName}.'
+                : 'This removes the ticket from your list. The other side can still see its copy.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Keep ticket'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(cancel ? 'Cancel order' : 'Delete ticket'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirm != true) return;
+      await widget.appData.managePickupTicket(
+        order: order,
+        stallId: stallId,
+        staff: widget.stallId != null,
+        action: cancel ? 'cancel' : 'hide',
+      );
+      if (mounted) await _loadOrders();
+    } catch (_) {
+      if (!mounted) return;
+      await _loadOrders();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not change this ticket. Check its current status and try again.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final orders = _orders;
     final visible = (orders ?? <PickupOrder>[])
-        .where((order) => _status == 'all' || order.status == _status)
+        .where(
+          (order) => _status == 'all'
+              ? widget.stallId == null || order.status != 'cancelled'
+              : order.status == _status,
+        )
         .toList();
     final index = visible.indexWhere(_isFocused);
     if (index > 0) visible.insert(0, visible.removeAt(index));
@@ -175,6 +230,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                         ('preparing', 'Preparing'),
                         ('ready', 'Ready'),
                         ('completed', 'Picked up'),
+                        ('cancelled', 'Cancelled'),
                       ])
                         ChoiceChip(
                           label: Text(label),
@@ -235,6 +291,23 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 child: Text(action),
               ),
             ],
+            if ((widget.stallId ?? order.stallId) != null &&
+                (order.status == 'placed' ||
+                    (widget.stallId != null && action != null)))
+              TextButton(
+                onPressed: _saving || _loading
+                    ? null
+                    : () => _changeTicket(order, cancel: true),
+                child: const Text('Cancel order'),
+              ),
+            if ((widget.stallId ?? order.stallId) != null &&
+                ['completed', 'cancelled'].contains(order.status))
+              TextButton(
+                onPressed: _saving || _loading
+                    ? null
+                    : () => _changeTicket(order, cancel: false),
+                child: const Text('Delete ticket'),
+              ),
           ],
         ),
       ),

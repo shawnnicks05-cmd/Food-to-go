@@ -1,8 +1,7 @@
-String pickupCode(String id) => id.length <= 8 ? id : id.substring(0, 8);
-
 class PickupOrder {
   PickupOrder.fromMap(Map<String, dynamic> row)
     : id = row['order_id'] as String,
+      ticketNumber = row['ticket_number'] as int?,
       stallName = row['stall_name'] as String,
       createdAt = DateTime.parse(row['created_at'] as String).toLocal(),
       paymentMethod = row['payment_method'] as String,
@@ -10,21 +9,24 @@ class PickupOrder {
       items = (row['items'] as List).cast<Map<String, dynamic>>();
 
   final String id;
+  final int? ticketNumber;
   final String stallName;
   final DateTime createdAt;
   final String paymentMethod;
   final String status;
   final List<Map<String, dynamic>> items;
 
-  String get code => pickupCode(id);
+  String get code => ticketNumber?.toString() ?? '—';
+  String? get stallId => items.firstOrNull?['stall_id'] as String?;
 
-  Object get stallKey => items.firstOrNull?['stall_id'] ?? stallName;
+  Object get stallKey => stallId ?? stallName;
 
   String get statusLabel => switch (status) {
     'placed' => 'Order placed',
     'preparing' => 'Preparing',
     'ready' => 'Ready for pickup',
     'completed' => 'Picked up',
+    'cancelled' => 'Cancelled',
     _ => status,
   };
 

@@ -74,7 +74,7 @@ GCash is considered a possible future payment option. The current ordering proce
 | `lib/models/pickup_order.dart` | Converts database responses into a Dart order model. |
 | `lib/services/app_data.dart` | Reads and writes application data through Supabase, including menu, favorites, and order operations. |
 | `lib/services/theme_controller.dart` | Controls the application's dark and light theme. |
-| `supabase/schema.sql` | Creates the database tables, access policies, and order-related database functions. |
+| `supabase/01_base_schema.sql` | Creates the database tables, access policies, and order-related database functions. |
 
 ## Order Status Process
 

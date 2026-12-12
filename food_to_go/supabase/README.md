@@ -1,46 +1,60 @@
-# Supabase data setup
+# Supabase scripts by purpose
 
-1. Open the Supabase project's SQL Editor and run `schema.sql`.
-   This creates `public.food_items` and the other tables, adds editable
-   storefront contact fields, and creates the food and profile image buckets.
-   The script can be rerun to apply these additions to an existing project. If
-   the app still reports a missing table after the script
-   completes, run `NOTIFY pgrst, 'reload schema';` in the SQL Editor and wait
-   briefly for the API schema cache to refresh.
-2. After the upgrades in step 4, stall owners enter their stall name when
-   signing up. Admins review and approve the request in the app. Each storefront
-   can have one owner account. Approved stall owners can add menu items from
-   their dashboard.
-3. Configure the `allow_usjr_email` auth hook with
-   `allow_usjr_email.sql` if the project uses that hook.
-4. Run `upgrade_admin_and_student.sql` in the same SQL Editor after
-   `schema.sql`. It installs the approval, favorite analytics, feedback,
-   and notification changes. On an existing project, run only the upgrades
-   that are still missing, in the order listed here. Then run
-   `upgrade_stall_signup.sql` to enable named stall
-   requests and one-click approval. If the earlier upgrade is already installed,
-   only the stall signup upgrade is needed for that change. Apply
-   `upgrade_mobile_features.sql` after the signup upgrade for the current
-   mobile build. Then apply `upgrade_feedback_and_stall_photos.sql` to enable
-   private submission history, ticket archiving and deletion, and storefront photos. It adds declined requests, stall hours, pickup estimates,
-   reorder support, and daily sales. Existing accounts, orders, and menus are retained.
-   Finally apply `upgrade_purchase_options.sql` for Solo-only and Meal-only
-   menu items and exact stall matching in pickup alerts.
-   Apply `upgrade_live_stall_orders.sql` for live stall dashboard counts.
-   The migration adds owner-only read access to order status rows and enables
-   Supabase Realtime for that table. The app can also refresh counts by polling.
-5. Create an account in Supabase Authentication, then edit the email in
-   `add_admin.sql` and run that file separately. Use a dedicated account for
-   administration. Sign out and back in after changing the role.
-6. To run locally, use VS Code as usual. The existing project's Supabase URL
-   and publishable key are configured as defaults. To override them for
-   another project, supply them at build/run time:
+## Existing Food to Go project
 
-   ```powershell
-   flutter run -d windows `
-     --dart-define=SUPABASE_URL=https://YOUR_PROJECT.supabase.co `
-     --dart-define=SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
-   ```
+If you already applied step 8, run
+[Feedback workflow and approval cleanup](09_feedback_workflow_and_approval_cleanup.sql).
+If you skipped earlier upgrades, apply the missing scripts in the order below.
+Paste each SQL file into Supabase SQL Editor and run it separately.
+
+Use the upgrade scripts for an existing database with accounts, orders, or
+uploads. The live-count upgrade adds a read policy and enables Realtime for
+stall order statuses. Step 8 numbers existing orders. Step 9 keeps archived
+reports and concerns in their own lists. Applying either upgrade does not
+delete data. The app asks for confirmation before permanently deleting an
+account or archived report or concern.
+
+Deleting an account from **User Accounts** removes its sign-in and any
+linked orders and reports. Uploaded files stay in Storage under the
+administrator's ownership. Use another admin account to delete your own.
+Deleting a completed or cancelled pickup ticket only hides it from that
+student's or stall's list.
+
+## New project and upgrade order
+
+For a new project, start at step 1. For an existing project, start at the first
+missing upgrade.
+
+| Step | Script | Purpose |
+| --- | --- | --- |
+| 1 | [Base schema](01_base_schema.sql) | Create the app tables, access policies, and image storage buckets. |
+| 2 | [Admin and student features](02_admin_and_student_features.sql) | Add stall approvals, favorite analytics, reports, and notifications. |
+| 3 | [Stall signup](03_stall_signup.sql) | Let stall owners request a storefront by name during signup. |
+| 4 | [Mobile features](04_mobile_features.sql) | Add approval status, stall hours, pickup estimates, and ordering updates. |
+| 5 | [Feedback, tickets, and stall photos](05_feedback_tickets_and_stall_photos.sql) | Add private submission history, admin ticket management, and stall photos. |
+| 6 | [Purchase options](06_purchase_options.sql) | Allow Solo-only and Meal-only menu items and match pickup alerts to the correct stall. |
+| 7 | [Live stall order counts](07_live_stall_order_counts.sql) | Update New, Preparing, and Ready counts for the assigned stall. |
+| 8 | [Pickup tickets and account management](08_pickup_tickets_and_account_management.sql) | Number existing and new orders, add cancellation and ticket removal, and enable administrator account deletion. |
+| 9 | [Feedback workflow and approval cleanup](09_feedback_workflow_and_approval_cleanup.sql) | Archive resolved reports and concerns and remove declined requests from the active approvals list. |
+
+## Run separately as needed
+
+| Task | File | When to use it |
+| --- | --- | --- |
+| Add an administrator | [Add admin](admin_add_account.sql) | Create and confirm a dedicated account in Supabase Authentication. Replace the example email, run the script, then sign out and back in. |
+| Enforce school email signup | [USJ-R email hook](auth_require_usjr_email.sql) | Run this if you want Supabase to enforce school email signup for students and faculty. Then enable the function as the Before User Created auth hook. |
+| Import menu data | [Food items CSV](data_food_items.csv) | Import into the `food_items` table through Table Editor if needed. Make sure each `stall_id` already exists and the food IDs are unused. |
+
+## Run locally
+
+The app uses the configured Supabase project by default. To use another project,
+supply its URL and publishable key when you run the app.
+
+```powershell
+flutter run -d windows `
+  --dart-define=SUPABASE_URL=https://YOUR_PROJECT.supabase.co `
+  --dart-define=SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
+```
 
 ## Deploying the web app to Netlify
 

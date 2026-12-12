@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../widgets/canteen_ui.dart';
 import '../widgets/role_scaffold.dart';
+import 'admin_accounts_screen.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../services/app_data.dart';
@@ -11,7 +12,6 @@ enum AdminSection {
   dashboard,
   reports,
   concerns,
-  archivedTickets,
   approvalRequests,
   topFavoriteFoods,
   favoriteCategoryPerStall,
@@ -38,8 +38,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   List<Map<String, dynamic>> _reports = [];
   List<Map<String, dynamic>> _concerns = [];
-  List<Map<String, dynamic>> _archivedTickets = [];
-  String _ticketSort = 'Newest first';
+  String _feedbackSort = 'Newest first';
+  bool _showArchivedFeedback = false;
 
   Map<String, dynamic> _favoriteDashboard = {};
 
@@ -93,11 +93,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         case AdminSection.concerns:
           final concerns = await widget.appData.loadFeedback('Concern');
           if (isCurrent()) _concerns = concerns;
-          break;
-
-        case AdminSection.archivedTickets:
-          final tickets = await widget.appData.loadArchivedFeedback();
-          if (isCurrent()) _archivedTickets = tickets;
           break;
 
         case AdminSection.topFavoriteFoods:
@@ -315,6 +310,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       await widget.appData.declineStorefrontRequest(account.userId, reason);
 
       if (!mounted) return;
+      setState(() {
+        _accounts = _accounts
+            .where((pending) => pending.userId != account.userId)
+            .toList();
+        _pendingCount = _accounts.length;
+      });
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('${account.email} application declined.')),
@@ -342,23 +343,24 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   // FEEDBACK STATUS
   // ============================================================
 
-  Future<void> _updateFeedback(String id, String status) async {
+  Future<void> _updateFeedback(
+    String id,
+    String status,
+    String previousStatus,
+  ) async {
+    if (_processing) return;
+    setState(() => _processing = true);
     try {
-      await widget.appData.updateFeedbackStatus(id, status);
-
-      await _loadCurrentSection();
-
+      await widget.appData.updateFeedbackStatus(id, status, previousStatus);
+      if (mounted) await _loadCurrentSection();
+    } catch (_) {
       if (!mounted) return;
-
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Feedback status updated.')));
-    } catch (error) {
+      await _loadCurrentSection();
       if (mounted) {
-        setState(() {
-          _error = 'Unable to update feedback: $error';
-        });
+        _showApprovalMessage('Could not update the status. Try again.');
       }
+    } finally {
+      if (mounted) setState(() => _processing = false);
     }
   }
 
@@ -380,9 +382,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       case AdminSection.approvalRequests:
         return 'Approval Requests';
 
-      case AdminSection.archivedTickets:
-        return 'Archived Tickets';
-
       case AdminSection.topFavoriteFoods:
         return 'Top 3 Favorite Foods';
 
@@ -394,6 +393,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   void _selectSection(AdminSection section) {
     setState(() {
       _section = section;
+      _showArchivedFeedback = false;
     });
 
     _loadCurrentSection();
@@ -463,11 +463,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               section: AdminSection.concerns,
             ),
 
-            _drawerItem(
-              close: close,
-              icon: Icons.archive_outlined,
-              title: 'Archived Tickets',
-              section: AdminSection.archivedTickets,
+            ListTile(
+              leading: const Icon(Icons.people_outline),
+              title: const Text('User Accounts'),
+              onTap: () {
+                close();
+                _openAccounts();
+              },
             ),
 
             _drawerItem(
@@ -583,20 +585,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return _buildDashboard();
 
       case AdminSection.reports:
-        return _buildFeedbackPage('Submitted Reports', _reports);
+        return _buildFeedbackPage('Reports', 'report', _reports);
 
       case AdminSection.concerns:
-        return _buildFeedbackPage('Submitted Concerns', _concerns);
+        return _buildFeedbackPage('Concerns', 'concern', _concerns);
 
       case AdminSection.approvalRequests:
         return _buildApprovalRequests();
-
-      case AdminSection.archivedTickets:
-        return _buildFeedbackPage(
-          'Archived Tickets',
-          _archivedTickets,
-          archived: true,
-        );
 
       case AdminSection.topFavoriteFoods:
         return _buildTopFavoriteFoods();
@@ -610,6 +605,16 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   // ADMIN DASHBOARD
   // ============================================================
 
+  Future<void> _openAccounts() async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AdminAccountsScreen(appData: widget.appData),
+      ),
+    );
+    if (mounted) await _loadCurrentSection();
+  }
+
   Widget _buildDashboard() {
     final theme = Theme.of(context);
     return ListView(
@@ -617,6 +622,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       children: [
         Text('Admin workspace', style: theme.textTheme.headlineSmall),
         const SizedBox(height: 12),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.people_outline),
+            title: const Text('User Accounts'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _openAccounts,
+          ),
+        ),
         for (final (section, label, icon) in [
           (
             AdminSection.approvalRequests,
@@ -625,11 +638,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           ),
           (AdminSection.reports, 'Reports', Icons.flag_outlined),
           (AdminSection.concerns, 'Concerns', Icons.message_outlined),
-          (
-            AdminSection.archivedTickets,
-            'Archived Tickets',
-            Icons.archive_outlined,
-          ),
         ])
           Card(
             child: ListTile(
@@ -764,15 +772,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   // REPORTS AND CONCERNS
   // ============================================================
 
-  Future<void> _manageTicket(String id, String action) async {
+  Future<void> _manageFeedback(String id, String action, String kind) async {
     if (_processing) return;
     if (action == 'delete') {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Permanently delete ticket?'),
-          content: const Text(
-            'This removes the archived report or concern permanently.',
+          title: Text('Permanently delete this $kind?'),
+          content: Text(
+            'The $kind will also be removed from the submitter’s history.',
           ),
           actions: [
             TextButton(
@@ -796,7 +804,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     } catch (error) {
       if (mounted) {
         _showApprovalMessage(
-          _approvalMessage(error, 'Could not change this ticket. Try again.'),
+          _approvalMessage(error, 'Could not change this $kind. Try again.'),
         );
       }
     } finally {
@@ -806,24 +814,29 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   Widget _buildFeedbackPage(
     String title,
-    List<Map<String, dynamic>> feedback, {
-    bool archived = false,
-  }) {
-    final sorted = [...feedback]
-      ..sort((a, b) {
-        if (_ticketSort == 'Status') {
-          final order = ['New', 'Reviewed', 'Resolved'];
-          final byStatus = order
-              .indexOf(a['status'])
-              .compareTo(order.indexOf(b['status']));
-          if (byStatus != 0) return byStatus;
-        }
-        final dateField = archived ? 'archived_at' : 'created_at';
-        final byDate = (a[dateField] as String).compareTo(
-          b[dateField] as String,
-        );
-        return _ticketSort == 'Oldest first' ? byDate : -byDate;
-      });
+    String kind,
+    List<Map<String, dynamic>> feedback,
+  ) {
+    final sorted =
+        feedback
+            .where(
+              (item) => (item['archived_at'] != null) == _showArchivedFeedback,
+            )
+            .toList()
+          ..sort((a, b) {
+            if (_feedbackSort == 'Status') {
+              final order = ['New', 'Reviewed', 'Resolved'];
+              final byStatus = order
+                  .indexOf(a['status'])
+                  .compareTo(order.indexOf(b['status']));
+              if (byStatus != 0) return byStatus;
+            }
+            const dateField = 'created_at';
+            final byDate = (a[dateField] as String).compareTo(
+              b[dateField] as String,
+            );
+            return _feedbackSort == 'Oldest first' ? byDate : -byDate;
+          });
 
     return RefreshIndicator(
       onRefresh: _loadCurrentSection,
@@ -835,15 +848,28 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
           const SizedBox(height: 12),
 
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(value: false, label: Text('Active')),
+              ButtonSegment(value: true, label: Text('Archived')),
+            ],
+            selected: {_showArchivedFeedback},
+            onSelectionChanged: _processing
+                ? null
+                : (value) {
+                    setState(() => _showArchivedFeedback = value.first);
+                  },
+          ),
+          const SizedBox(height: 12),
           DropdownButtonFormField<String>(
-            initialValue: _ticketSort,
-            decoration: const InputDecoration(labelText: 'Sort tickets'),
+            initialValue: _feedbackSort,
+            decoration: const InputDecoration(labelText: 'Sort by'),
             items: [
               for (final sort in ['Newest first', 'Oldest first', 'Status'])
                 DropdownMenuItem(value: sort, child: Text(sort)),
             ],
             onChanged: (value) {
-              if (value != null) setState(() => _ticketSort = value);
+              if (value != null) setState(() => _feedbackSort = value);
             },
           ),
           const SizedBox(height: 12),
@@ -891,7 +917,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
                     Text('Storefront: $stallName'),
 
-                    StatusLabel(status, attention: status == 'open'),
+                    StatusLabel(
+                      _showArchivedFeedback ? 'Archived' : status,
+                      attention: status == 'New',
+                    ),
 
                     if (createdAt.isNotEmpty)
                       Text(
@@ -901,59 +930,34 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
                     const SizedBox(height: 12),
 
-                    if (archived) ...[
-                      Text(item['kind'] as String? ?? 'Ticket'),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          OutlinedButton(
-                            onPressed: _processing
-                                ? null
-                                : () => _manageTicket(id, 'restore'),
-                            child: const Text('Restore'),
-                          ),
-                          TextButton(
-                            onPressed: _processing
-                                ? null
-                                : () => _manageTicket(id, 'delete'),
-                            child: const Text('Delete permanently'),
-                          ),
-                        ],
-                      ),
-                    ] else ...[
-                      DropdownButtonFormField<String>(
-                        key: ValueKey((id, status)),
-                        initialValue:
-                            const [
-                              'New',
-                              'Reviewed',
-                              'Resolved',
-                            ].contains(status)
-                            ? status
-                            : null,
-                        decoration: const InputDecoration(
-                          labelText: 'Update status',
-                        ),
-                        items: [
-                          for (final state in ['New', 'Reviewed', 'Resolved'])
-                            DropdownMenuItem(value: state, child: Text(state)),
-                        ],
-                        onChanged: _processing
-                            ? null
-                            : (value) {
-                                if (value != null && value != status) {
-                                  _updateFeedback(id, value);
-                                }
+                    FilledButton(
+                      onPressed: _processing
+                          ? null
+                          : () {
+                              if (_showArchivedFeedback) {
+                                _manageFeedback(id, 'delete', kind);
+                              } else if (status == 'Resolved') {
+                                _manageFeedback(id, 'archive', kind);
+                              } else {
+                                _updateFeedback(
+                                  id,
+                                  status == 'Reviewed'
+                                      ? 'Resolved'
+                                      : 'Reviewed',
+                                  status,
+                                );
+                              }
+                            },
+                      child: Text(
+                        _showArchivedFeedback
+                            ? 'Delete $kind'
+                            : switch (status) {
+                                'Resolved' => 'Archive $kind',
+                                'Reviewed' => 'Mark resolved',
+                                _ => 'Mark reviewed',
                               },
                       ),
-                      TextButton.icon(
-                        onPressed: _processing
-                            ? null
-                            : () => _manageTicket(id, 'archive'),
-                        icon: const Icon(Icons.archive_outlined),
-                        label: const Text('Archive ticket'),
-                      ),
-                    ],
+                    ),
                   ],
                 ),
               ),

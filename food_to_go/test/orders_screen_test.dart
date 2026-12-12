@@ -8,20 +8,47 @@ import 'package:food_to_go/services/app_data.dart';
 
 class TestOrderData extends AppData {
   String status = 'preparing';
+  bool hidden = false;
 
   @override
   Future<List<PickupOrder>> loadPickupOrders({String? stallId}) async => [
-    PickupOrder.fromMap({
-      'order_id': '12345678-1234-1234-1234-123456789012',
-      'stall_name': 'Campus Cafe',
-      'created_at': '2026-11-23T09:00:00Z',
-      'payment_method': 'Cash on Pickup',
-      'status': status,
-      'items': [
-        {'name': 'Coffee', 'type': 'solo', 'quantity': 1, 'subtotal': 50},
-      ],
-    }),
+    if (!hidden)
+      PickupOrder.fromMap({
+        'order_id': '12345678-1234-1234-1234-123456789012',
+        'ticket_number': 42,
+        'stall_name': 'Campus Cafe',
+        'created_at': '2026-11-23T09:00:00Z',
+        'payment_method': 'Cash on Pickup',
+        'status': status,
+        'items': [
+          {
+            'name': 'Coffee',
+            'type': 'solo',
+            'quantity': 1,
+            'subtotal': 50,
+            'stall_id': 'cafe',
+          },
+        ],
+      }),
   ];
+
+  @override
+  Future<void> managePickupTicket({
+    required PickupOrder order,
+    required String stallId,
+    required bool staff,
+    required String action,
+  }) async {
+    expect(stallId, 'cafe');
+    expect(staff, isFalse);
+    expect(order.ticketNumber, 42);
+    if (action == 'cancel') {
+      status = 'cancelled';
+    } else {
+      expect(action, 'hide');
+      hidden = true;
+    }
+  }
 
   @override
   Future<({int added, bool pricesChanged})> addOrderItemsToCart(
@@ -52,6 +79,24 @@ class TestOrderData extends AppData {
 }
 
 void main() {
+  testWidgets('customer cancels and deletes a numbered ticket', (tester) async {
+    final appData = TestOrderData()..status = 'placed';
+    addTearDown(appData.dispose);
+    await tester.pumpWidget(MaterialApp(home: OrdersScreen(appData: appData)));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('#42 ·'), findsOneWidget);
+    await tester.tap(find.text('Cancel order'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Cancel order'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cancelled'), findsOneWidget);
+    await tester.tap(find.text('Delete ticket'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete ticket'));
+    await tester.pumpAndSettle();
+    expect(find.text('No orders here yet.'), findsOneWidget);
+  });
+
   testWidgets('stall owners can mark an order ready for pickup', (
     tester,
   ) async {

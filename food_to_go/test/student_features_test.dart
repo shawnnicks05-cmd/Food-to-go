@@ -19,6 +19,7 @@ class _StudentData extends AppData {
     if (orderReady)
       PickupOrder.fromMap({
         'order_id': '12345678-1234-1234-1234-123456789012',
+        'ticket_number': 42,
         'stall_name': 'Campus Cafe',
         'created_at': '2026-11-23T09:00:00Z',
         'payment_method': 'Cash on Pickup',
@@ -109,7 +110,7 @@ void main() {
       MaterialApp(home: NotificationsScreen(appData: data)),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Campus Cafe · #12345678'), findsOneWidget);
+    expect(find.text('Campus Cafe · #42'), findsOneWidget);
     await tester.tap(find.text('Ready for pickup'));
     await tester.pumpAndSettle();
     expect(find.text('My Orders'), findsOneWidget);

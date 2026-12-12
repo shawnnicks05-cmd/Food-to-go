@@ -25,6 +25,7 @@ class TestCheckoutData extends AppData {
       id: '12345678-1234-1234-1234-123456789012',
       total: 195,
       itemCount: 3,
+      ticketNumber: 42,
     );
   }
 
@@ -141,7 +142,7 @@ void main() {
     await tester.scrollUntilVisible(find.text('Place Order'), 120);
     await tap(find.text('Place Order'));
 
-    expect(find.text('Order #12345678'), findsOneWidget);
+    expect(find.text('Order #42'), findsOneWidget);
     expect(find.text('Payment: Pay at Stall'), findsOneWidget);
     expect(appData.cart.items, isEmpty);
     expect(appData.payment, 'Pay at Stall');
@@ -152,10 +153,10 @@ void main() {
     expect(appData.placedItems.map((item) => item.quantity), [2, 1]);
 
     await tester.pump(const Duration(seconds: 6));
-    expect(find.text('Order #12345678'), findsOneWidget);
+    expect(find.text('Order #42'), findsOneWidget);
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
-    expect(find.text('Order #12345678'), findsNothing);
+    expect(find.text('Order #42'), findsNothing);
     expect(find.text('Best Sellers'), findsOneWidget);
   });
 }
