@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../services/app_data.dart';
 import 'orders_screen.dart';
@@ -47,8 +48,19 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           ),
         ),
       );
-    } catch (error) {
-      if (mounted) setState(() => _error = 'Unable to place order: $error');
+    } on PostgrestException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = switch (error.code) {
+          'PGRST202' =>
+            'Checkout needs Supabase upgrade 08. Ask an admin to apply it, then try again. Your items are still in the cart.',
+          'P0001' => error.message,
+          _ => 'Could not place your order. Try again.',
+        };
+      });
+    } catch (_) {
+      if (mounted)
+        setState(() => _error = 'Could not place your order. Try again.');
     } finally {
       if (mounted) setState(() => _placingOrder = false);
     }

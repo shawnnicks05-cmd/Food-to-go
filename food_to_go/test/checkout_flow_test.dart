@@ -7,18 +7,22 @@ import 'package:food_to_go/models/food_item.dart';
 import 'package:food_to_go/models/food_stall.dart';
 import 'package:food_to_go/models/pickup_order.dart';
 import 'package:food_to_go/services/app_data.dart';
+import 'package:food_to_go/screens/checkout_screen.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class TestCheckoutData extends AppData {
   TestCheckoutData(super.initialStalls) : super.withStalls();
 
   List<CartItem> placedItems = [];
   String? payment;
+  PostgrestException? failure;
 
   @override
   Future<PlacedOrder> placeOrder({
     required List<CartItem> items,
     required String paymentMethod,
   }) async {
+    if (failure case final error?) throw error;
     placedItems = items;
     payment = paymentMethod;
     return const PlacedOrder(
@@ -34,6 +38,40 @@ class TestCheckoutData extends AppData {
 }
 
 void main() {
+  testWidgets(
+    'a missing checkout migration keeps the cart and explains the fix',
+    (tester) async {
+      final data = TestCheckoutData([])
+        ..failure = const PostgrestException(
+          code: 'PGRST202',
+          message:
+              'Could not find the function public.place_numbered_food_order in the schema cache',
+        );
+      addTearDown(data.dispose);
+      data.cart.addItem(
+        FoodItem(
+          id: 'fruit',
+          name: 'Raspberry',
+          description: '',
+          imageUrl: '',
+          soloPrice: 75,
+          mealPrice: null,
+        ),
+        PurchaseType.solo,
+        2,
+      );
+      await tester.pumpWidget(MaterialApp(home: CheckoutScreen(appData: data)));
+      await tester.ensureVisible(find.text('Place Order'));
+      await tester.tap(find.text('Place Order'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Checkout needs Supabase upgrade 08'),
+        findsOneWidget,
+      );
+      expect(data.cart.totalItems, 2);
+    },
+  );
+
   testWidgets('mobile checkout combines food from two stalls', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
