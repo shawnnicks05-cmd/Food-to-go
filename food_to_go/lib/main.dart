@@ -1,3 +1,4 @@
+
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -32,7 +33,10 @@ Future<void> main() async {
 }
 
 class FoodToGoApp extends StatefulWidget {
-  const FoodToGoApp({super.key, required this.supabaseConfigured});
+  const FoodToGoApp({
+    super.key,
+    required this.supabaseConfigured,
+  });
 
   final bool supabaseConfigured;
 
@@ -42,75 +46,116 @@ class FoodToGoApp extends StatefulWidget {
 
 class _FoodToGoAppState extends State<FoodToGoApp> {
   late final AppData appData = AppData(
-    client: widget.supabaseConfigured ? Supabase.instance.client : null,
+    client: widget.supabaseConfigured
+        ? Supabase.instance.client
+        : null,
   );
+
+  // ------------------------------------------------------------
+  // COLOR PALETTE
+  // ------------------------------------------------------------
+
+  static const Color cream = Color(0xFFF5EECD);
+  static const Color sage = Color(0xFFC5C598);
+  static const Color olive = Color(0xFF8D9059);
+  static const Color burgundy = Color(0xFF8E1523);
 
   ThemeData _buildTheme(Brightness brightness) {
     final dark = brightness == Brightness.dark;
-    final colors =
-        ColorScheme.fromSeed(
-          seedColor: const Color(0xFF315A49),
-          brightness: brightness,
-        ).copyWith(
-          surface: dark ? const Color(0xFF151D19) : const Color(0xFFFAF8F3),
-          surfaceContainerLow: dark
-              ? const Color(0xFF1B2520)
-              : const Color(0xFFFFFFFF),
-          primary: dark ? const Color(0xFFA6D2BA) : const Color(0xFF315A49),
-          onPrimary: dark ? const Color(0xFF163628) : Colors.white,
-          primaryContainer: dark
-              ? const Color(0xFF294737)
-              : const Color(0xFFDCEBDF),
-          onPrimaryContainer: dark
-              ? const Color(0xFFDFF5E6)
-              : const Color(0xFF18392A),
-          tertiaryContainer: dark
-              ? const Color(0xFF573E17)
-              : const Color(0xFFFFE7BA),
-          onTertiaryContainer: dark
-              ? const Color(0xFFFFE7BA)
-              : const Color(0xFF51360D),
-        );
-    final radius = BorderRadius.circular(16);
+
+    final colors = ColorScheme.fromSeed(
+      seedColor: olive,
+      brightness: brightness,
+    ).copyWith(
+      primary: dark ? olive : burgundy,
+      onPrimary: Colors.white,
+
+      secondary: dark ? sage : olive,
+      onSecondary: dark
+          ? const Color(0xFF292B20)
+          : Colors.white,
+
+      tertiary: sage,
+
+      surface: dark
+          ? const Color(0xFF171A13)
+          : cream,
+
+      onSurface: dark
+          ? const Color(0xFFF4F0DE)
+          : const Color(0xFF302D23),
+
+      surfaceContainerLow: dark
+          ? const Color(0xFF22271D)
+          : const Color(0xFFFFFAE9),
+
+      surfaceContainer: dark
+          ? const Color(0xFF292F23)
+          : const Color(0xFFECE5C8),
+
+      primaryContainer: dark
+          ? const Color(0xFF343A28)
+          : sage,
+
+      onPrimaryContainer: dark
+          ? const Color(0xFFECEEDC)
+          : const Color(0xFF292B20),
+
+      secondaryContainer: dark
+          ? const Color(0xFF353C2A)
+          : const Color(0xFFE7E2BF),
+
+      onSecondaryContainer: dark
+          ? const Color(0xFFE7EBD6)
+          : const Color(0xFF343524),
+
+      outline: dark
+          ? const Color(0xFF646B50)
+          : const Color(0xFFAAA786),
+
+      outlineVariant: dark
+          ? const Color(0xFF3B4232)
+          : const Color(0xFFD8D1B3),
+
+      error: dark
+          ? const Color(0xFFFFB4AB)
+          : const Color(0xFFBA3030),
+    );
+
+    final radius = BorderRadius.circular(18);
+
     final border = OutlineInputBorder(
       borderRadius: radius,
-      borderSide: BorderSide(color: colors.outlineVariant),
+      borderSide: BorderSide(
+        color: colors.outlineVariant,
+      ),
     );
-    final base = ThemeData(colorScheme: colors, useMaterial3: true);
+
+    final base = ThemeData(
+      colorScheme: colors,
+      useMaterial3: true,
+    );
 
     return base.copyWith(
+      scaffoldBackgroundColor: colors.surface,
+
       textTheme: base.textTheme.copyWith(
         headlineMedium: base.textTheme.headlineMedium?.copyWith(
           fontWeight: FontWeight.w800,
-          letterSpacing: -0.6,
+          letterSpacing: -0.8,
+        ),
+        headlineSmall: base.textTheme.headlineSmall?.copyWith(
+          fontWeight: FontWeight.w800,
+          letterSpacing: -0.4,
+        ),
+        titleLarge: base.textTheme.titleLarge?.copyWith(
+          fontWeight: FontWeight.w700,
         ),
         titleMedium: base.textTheme.titleMedium?.copyWith(
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w700,
         ),
       ),
-      scaffoldBackgroundColor: colors.surface,
-      dividerTheme: DividerThemeData(color: colors.outlineVariant),
-      drawerTheme: DrawerThemeData(
-        backgroundColor: colors.surfaceContainerLow,
-        surfaceTintColor: Colors.transparent,
-      ),
-      listTileTheme: const ListTileThemeData(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(16)),
-        ),
-      ),
-      dialogTheme: DialogThemeData(
-        backgroundColor: colors.surfaceContainerLow,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: radius),
-      ),
-      snackBarTheme: SnackBarThemeData(
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: radius),
-      ),
-      chipTheme: base.chipTheme.copyWith(
-        shape: RoundedRectangleBorder(borderRadius: radius),
-      ),
+
       appBarTheme: AppBarTheme(
         backgroundColor: colors.surface,
         foregroundColor: colors.onSurface,
@@ -119,41 +164,98 @@ class _FoodToGoAppState extends State<FoodToGoApp> {
         centerTitle: false,
         titleTextStyle: base.textTheme.titleLarge?.copyWith(
           color: colors.onSurface,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w800,
         ),
       ),
+
       cardTheme: CardThemeData(
         elevation: 0,
         color: colors.surfaceContainerLow,
         surfaceTintColor: Colors.transparent,
+        clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: colors.outlineVariant),
+          side: BorderSide(
+            color: colors.outlineVariant,
+          ),
         ),
       ),
+
+      drawerTheme: DrawerThemeData(
+        backgroundColor: colors.surfaceContainerLow,
+        surfaceTintColor: Colors.transparent,
+      ),
+
+      dialogTheme: DialogThemeData(
+        backgroundColor: colors.surfaceContainerLow,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+        ),
+      ),
+
       inputDecorationTheme: InputDecorationThemeData(
         filled: true,
         fillColor: colors.surfaceContainerLow,
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 14,
+          horizontal: 18,
+          vertical: 16,
         ),
         border: border,
         enabledBorder: border,
         focusedBorder: border.copyWith(
-          borderSide: BorderSide(color: colors.primary, width: 2),
+          borderSide: BorderSide(
+            color: colors.primary,
+            width: 2,
+          ),
         ),
       ),
+
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          minimumSize: const Size(48, 48),
-          shape: RoundedRectangleBorder(borderRadius: radius),
+          minimumSize: const Size(48, 50),
+          backgroundColor: colors.primary,
+          foregroundColor: colors.onPrimary,
+          shape: RoundedRectangleBorder(
+            borderRadius: radius,
+          ),
+          textStyle: const TextStyle(
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ),
+
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(48, 48),
-          shape: RoundedRectangleBorder(borderRadius: radius),
+          shape: RoundedRectangleBorder(
+            borderRadius: radius,
+          ),
+        ),
+      ),
+
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+        ),
+      ),
+
+      dividerTheme: DividerThemeData(
+        color: colors.outlineVariant,
+      ),
+
+      chipTheme: base.chipTheme.copyWith(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+        ),
+      ),
+
+      listTileTheme: const ListTileThemeData(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(
+            Radius.circular(16),
+          ),
         ),
       ),
     );
