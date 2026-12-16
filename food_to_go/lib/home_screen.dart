@@ -24,6 +24,7 @@ import 'screens/settings_screen.dart';
 import 'screens/notifications_screen.dart';
 import 'screens/reports_concerns_screen.dart';
 import 'widgets/food_image.dart';
+import 'screens/customer_home_redesign.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({
@@ -155,7 +156,7 @@ class HomeScreen extends StatelessWidget {
       );
     }
 
-    return _CustomerHome(
+    return CustomerHomeRedesign(
       email: email,
       appData: appData,
       profileMetadata: profileMetadata,
