@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/food_item.dart';
 import '../models/food_stall.dart';
-import '../models/pickup_order.dart';
 import '../services/app_data.dart';
 import '../widgets/food_image.dart';
 import '../widgets/role_scaffold.dart';
@@ -16,7 +15,6 @@ import 'profile_screen.dart';
 import 'settings_screen.dart';
 import 'reports_concerns_screen.dart';
 import 'notifications_screen.dart';
-import 'cart_screen.dart';
 
 class CustomerHomeRedesign extends StatefulWidget {
   const CustomerHomeRedesign({
